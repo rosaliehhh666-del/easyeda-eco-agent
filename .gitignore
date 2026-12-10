@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# eco 运行时产物
+.eco/
+out/
+*.snap.json
+report.json
+
+# 工程临时副本（案例输出）
+cases/*/out/
+cases/_work/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 模型密钥
+providers.local.yaml
+.env
