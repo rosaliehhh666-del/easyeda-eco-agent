@@ -1,0 +1,96 @@
+# API 核实记录
+
+> 纪律：每一项结论必须来自官方文档原文或真机实测，注明来源与核实日期。
+> 核实完成后回填 `03-技术方案.md` 对应章节，并以 `docs: verify API #n` 提交。
+
+---
+
+## API-1 · `SCH_SourceDocument.waitForPersistReady()` 为 BETA
+
+**核实日期**：2026-12-13
+**来源**：`https://prodocs.lceda.cn/cn/api/reference/pro-api.sch_sourcedocument.waitforpersistready.html`
+
+**原文**：
+
+> 此 API 当前处于 BETA 预览状态，希望得到开发者的反馈。它的任何功能都可能在接下来的开发进程中被修改，**请不要将它用于任何正式环境**。
+
+**补充事实（同一文档）**：
+
+- 完成判据：目标文档 `pendingDocs` 为空 **且** `pendingManifest` 为 false，缺一不可。
+- 失败语义分三种：
+  - `PERSIST_TIMEOUT` —— 窗口内没排空，列出未落盘文档，**可重试**（加大 timeoutMs）
+  - `PERSIST_FAILED` —— 队列已排空但最近一次仍失败，**真故障**，重试通常无效
+  - （第三种为内部错误）
+- 与 `waitForAllDocsConsistent` 是两条独立链路：前者解决「磁盘文件是否最新」，后者解决「画布是否重建」。
+
+**对本项目的影响**：不能把落盘屏障当作事务保证。回滚正确性必须由**文件哈希比对**独立证明，而不是「等屏障成功即认为写成了」。
+
+---
+
+## API-2 · `SCH_Document.waitForAllDocsConsistent()` 的可用性约束
+
+**核实日期**：2026-12-13
+**来源**：`https://prodocs.lceda.cn/cn/api/reference/pro-api.sch_document.waitforalldocsconsistent.html`
+
+**原文要点**：
+
+> 仅在原理图编辑器激活时可用。原理图编辑器未加载（如当前激活的是 PCB 或面板编辑器）时该主题无响应方，本接口返回 `ok` 与 `timeout` 均为 false、耗时字段为 0 的结果；该组合表示接口不可用或调用失败，与「等待超时」区分。
+> ADD since EDA v4.1.118
+
+**失败语义**：超时返回 `ok=false, timeout=true` 并携带 details（`state` 非 initialized / `pendingTasks>0` / `lastStatus=failure`），**不抛错**。
+
+**对本项目的影响**：
+
+1. 版本门槛确认为 v4.1.118，与既有判断一致。
+2. **闭环控制器必须有前置断言**：会话建立后先确认激活的是原理图编辑器，否则屏障恒返回「不可用」，会被误判为「数据未一致」。
+3. 该文档未标注 BETA（与 `waitForPersistReady` 不同），但仍需按「不可完全信任」对待。
+
+---
+
+## API-3 · `SCH_SourcePin` 的几何与 no-connect 接口为 BETA
+
+**核实日期**：2026-12-13
+**来源**：`https://prodocs.lceda.cn/cn/api/reference/pro-api.sch_sourcepin.html`
+
+**原文要点**：
+
+| 方法 | 修饰符 | 说明 |
+|---|---|---|
+| `getGeometry(options)` | **(BETA)** | 一次调用拿到全部引脚连接点、所在边、方向与本体包围盒 |
+| `setNoConnect(options)` | **(BETA)** | 设置/取消引脚 No-Connect 属性 |
+
+同时确认：本类接口为**强制异步落盘**——`ok` 只表示改动进入落盘队列，数据可能尚未写盘。
+
+**对本项目的影响**：
+
+- 几何兜底路径（自建连通图）依赖 `getGeometry`，属 BETA → 必须准备第二兜底：导出网表不可用 + 几何不可用时，**降级为「不做拓扑判定，只做基于器件属性的检查」**，并在报告中标明观测能力降级。
+- SR5（悬空网络须标 no-connect）依赖 `setNoConnect` → 若不可用，规则降级为「只报告，不自动修复」。
+
+---
+
+## API-4 · `SCH_SourcePrimitiveComponent` 方法集（确认为稳定接口）
+
+**核实日期**：2026-12-13
+**来源**：`https://prodocs.lceda.cn/en/api/reference/pro-api.sch_sourceprimitivecomponent.html`
+
+**方法清单**：`add` / `addNetFlag` / `get` / `remove` / `removeNetFlag` / `replace` / `update` / `updateAttribute`（均标注 `cli`，直接操作工程源数据，无需前端已打开对应图页）
+
+**重要提示（原文）**：`add()` 放置器件前，应先用 `LIB_Symbol.getGeometry` 取外形与引脚相对位置。
+
+**对本项目的影响**：
+
+1. 补丁 DSL 的 10 种 op 与该方法集一一对应，无需调整。
+2. 新增待办：`add_component` 前需调用 `LIB_Symbol.getGeometry` 计算占位与引脚落点，否则放置位置与引线端点会错位——这会直接导致导线接不上（Source 写入是字面量语义，端点必须精确重合）。
+
+---
+
+## 结论汇总
+
+| 项 | 状态 | 设计动作 |
+|---|---|---|
+| 落盘屏障 BETA | 确认 | 回滚正确性改由文件哈希独立证明 |
+| 画布屏障仅原理图激活可用 | 确认 | 闭环前置断言：先验激活编辑器 |
+| `getGeometry` / `setNoConnect` BETA | 确认 | 观测与修复双降级路径 |
+| 器件方法集 | 确认稳定 | 补丁 op 不变；新增 `LIB_Symbol.getGeometry` 前置调用 |
+
+**总原则**：屏障是「性能优化」，不是「正确性保证」。**正确性只由三件事证明**：读回校验、文件哈希、独立网表导出比对。
