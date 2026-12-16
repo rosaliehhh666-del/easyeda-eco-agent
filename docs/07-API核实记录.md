@@ -118,3 +118,37 @@
 1. 观测主路径 = `invoke` 调 `eda.sch_ManufactureData.getNetlistFile(...)` 取网表文件，再自行解析；**不存在可直接 shell 的导出命令**，之前"导出命令名待探测"的答案就是"没有命令"。
 2. `SYS_Tool.netlistComparison` 是官方内置的网表对比能力，须在 P1 判定：可用则三证的第三证走官方对比（可信度更高），不可用则自研 diff。
 3. 仍需探测：`getNetlistFile` 的入参与返回形态（File/Blob/字符串）、是否支持直接落盘、以及返回文件用什么格式（推测为可解析文本或 JSON，待实测确认）。
+
+---
+
+## API-6 · 实跑 555 呼吸灯板得到的四条硬经验（2026-12-16）
+
+已用 `open --headless true` 建无窗口会话，从零创建工程并放置 17 个器件、13 个网络，网表与 BOM 导出通过。
+
+**① 搜索到的符号几何 ≠ 实际放置的器件（最坑的一条）**
+
+- `LIB_Symbol.search('TYPE-C')` 返回的符号（uuid `f262…`）引脚为 `A4B9/B4A9/…`，坐标 ±45；
+- 但 `sch_SourcePrimitiveComponent.add({ name: 'TYPE-C' })` 实际放置的是 `TYPE-C_C9900012652.1`（subPartName），引脚是 `B12/B9/B5/A5/A9/A12/EH`，坐标 x=±50。
+- **结论**：`LIB_Symbol.getGeometry` 只能用于"估算占位"，**不能用来接线**。放置后必须用 `sch_SourcePrimitiveComponent.get({ designator }).pins`，那里给的是绝对坐标（`{pinNumber, pinName, x, y}`），据此画线才能接上。
+- 影响：`03-技术方案.md` 第 2.1 节「add 前用 LIB_Symbol.getGeometry 取引脚落点」需改为「add 后读 get().pins 取绝对坐标」。
+
+**② 导线的 `net` 字段可直接命名网络**
+
+`sch_SourcePrimitiveWire.add({ ...identity, line: [[x1,y1],[x2,y2]], net: 'VBAT' })` 生效后，Protel2 网表中 U1-8 即归入 VBAT，无需再放 net label。47 段引线 + 17 段补线全部一次成功。
+
+**③ 网表类型必须传枚举值，不传成员名**
+
+`sch_Netlist.getNetlist('Protel2')` / `getNetlist('JLCEDA')` 正常；传 `'JLCEDA_PRO'` 会静默返回 `undefined`（`getNetlistFile` 同样）。可用值：`'Allegro' | 'PADS' | 'Protel2' | 'JLCEDA' | 'EasyEDA' | 'DISA' | 'DSNET'`。
+
+**④ 写入属性的两个坑**
+
+- `update` 必须传 `primitiveId`（`designator` 不够，报 `PARAM_REQUIRED`）。
+- `updateAttribute` 只改「显示与位置」，不改属性值；改 `Value` 要走 `update` 的 `properties` 整表覆盖，且必须剔除保留键（`Symbol/Device/Footprint/Unique ID` 等 9 个）。
+- 实测：12 个阻容件 Value 批量写入成功，回读 `R2=100k` 一致。
+
+**其他观测**
+
+- `createBoard()` 无参调用这一次产生了**两块**同名 `Board1`（各自带一套 Schematic/PCB），需 `deleteBoard('Board1')` 去重一次。
+- `getBomFile('x','csv')` 返回 `File`，`text()` 可读：17 件 → 14 行 BOM（含 `Quantity` 合并）。
+- `sch_Drc.check()` 返回 `false`（未深究，可能需先激活文档或传参）。
+- `waitForPersistReady({ projectId })` 返回 ok，`waitedMs=0`。
