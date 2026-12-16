@@ -94,3 +94,27 @@
 | 器件方法集 | 确认稳定 | 补丁 op 不变；新增 `LIB_Symbol.getGeometry` 前置调用 |
 
 **总原则**：屏障是「性能优化」，不是「正确性保证」。**正确性只由三件事证明**：读回校验、文件哈希、独立网表导出比对。
+
+---
+
+## API-5 · 导出不是 CLI 命令，而是 invoke 调用的 API（2026-12-16 实测）
+
+**核实环境**：客户端已升级到 `4.1.128.eafc08c8`（构建 2026-12-09），`resources/app/cli-node.js` 约 2.4 MB，CLI 正常可用。
+
+**`lceda-pro --help` 实列命令**：`activate` / `open` / `stop` / `doctor` / `session list|close|abort` / `mode query|switch` / `invoke` / `functions` / `doc api|external|format` / `format validate`，全局标志 `--help` / `--search` / `--mcp stdio|http`。**没有 `export` / `netlist` / `bom` 独立命令**（`--search export|netlist|bom|gerber` 均无导出类命令）。
+
+**导出能力在 API 层**（`doc api --search` 实测）：
+
+| 类 | 方法 | 用途 |
+|---|---|---|
+| `SCH_ManufactureData` | `getNetlistFile` / `getSimulationNetlistFile` | 原理图网表 |
+| `SCH_ManufactureData` | `getBomFile` / `getBomTemplates` / `getBomTemplateFile` / `uploadBomTemplateFile` | BOM |
+| `SCH_Netlist` | `getNetlist` / `setNetlist` | 结构化网表读写 |
+| `PCB_ManufactureData` | `getGerberFile` / `getBomFile` / `getInteractiveBomFile` | 制造文件 |
+| `SYS_Tool` | `netlistComparison` | **内置网表对比**（可作三证之「独立网表比对」候选） |
+
+**对本项目的影响**：
+
+1. 观测主路径 = `invoke` 调 `eda.sch_ManufactureData.getNetlistFile(...)` 取网表文件，再自行解析；**不存在可直接 shell 的导出命令**，之前"导出命令名待探测"的答案就是"没有命令"。
+2. `SYS_Tool.netlistComparison` 是官方内置的网表对比能力，须在 P1 判定：可用则三证的第三证走官方对比（可信度更高），不可用则自研 diff。
+3. 仍需探测：`getNetlistFile` 的入参与返回形态（File/Blob/字符串）、是否支持直接落盘、以及返回文件用什么格式（推测为可解析文本或 JSON，待实测确认）。
