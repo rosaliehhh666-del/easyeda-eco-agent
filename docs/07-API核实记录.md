@@ -171,3 +171,44 @@
 - 刚写完导线立刻读也会得到空网表，需先等 `waitForAllDocsConsistent`。
 
 **③ 本次 51 段导线一次成功**：按 `get().pins` 绝对坐标、按位号+pinNumber 映射网络（U1 已换为 `LMC555CMX`，pin 1..8 编号与坐标不变；R7=12k）。12 网络 51 个引脚全部对上。
+
+---
+
+## API-8 · 原理图转 PCB（`PCB_Document.importChanges`）实测链路（2026-12-19）
+
+**① 缺封装直接导致导入失败**
+
+- `pcb_Document.importChanges(undefined, true/false)` 在 12 个通用阻容件（`电阻_Resistor` / `电容_Capacitor`，`Footprint=""`）在场时一律返回 `false`，PCB 仍 0 器件。
+- 补齐封装后同一调用返回 `true` 并成功导入 17 个器件。**前置条件：所有器件必须绑定 Footprint**（原理图转 PCB 不会带无封装器件）。
+
+**② 两种调用语义（实测）**
+
+| 调用 | 会话 | 返回 | 结果 |
+|---|---|---|---|
+| `importChanges(undefined, false)` | GUI 用户会话 | `true` | 仅"发起确认流程"，3s 后 PCB 仍 0（窗口会弹确认框） |
+| `importChanges(undefined, true)` | GUI 用户会话 | `true` | **直接完成导入**（18s 后 17 器件）——文档虽写"无头会话才生效"，实测 GUI 下也生效 |
+
+**③ 为带封装的通用件找料号 → `LIB_Device.search`**
+
+`LIB_Device.search('0603 10k')` 返回对象含 `name / uuid / symbolUuid / footprintName / footprintUuid / supplierId / otherProperty`。可用料号（0603 封装）：
+
+| 值 | 器件名 | LCSC |
+|---|---|---|
+| 10k | 0603WAF1002T5E | C25804 |
+| 100k | 0603WAF1003T5E | C25803 |
+| 1k | 0603WAF1001T5E | C21190 |
+| 5.1k | 0603WAF5101T5E | C23186 |
+| 1.2k | 0603WAF1201T5E | C22765 |
+| 100nF | C0603X7R104K250NT | C466768 |
+| 10uF | 10uF_C15415 | C15415 |
+| 100uF | C1206X5R6R3-107MNE | C3905474（C1206） |
+
+**④ `replace` 拒绝的第二种原因：符号外框尺寸**
+
+`replace` 报 `REPLACE_REJECTED: 符号外框宽度偏差超过 5%（当前 40，目标 20）`——通用阻容符号 40 宽，0603 器件符号 20 宽，超容差 → **replace 无法用于"换封装"**，只能 remove+add。
+
+**⑤ remove+add 的代价（接口备注明文）**
+
+`SCH_SourcePrimitiveComponent.remove({ primitiveId, withWires: true })` 可连带删除该器件走线（本轮用它清掉 24 段旧线）。但界面明确警告：**删除会丢失 `Unique ID`（`gge<N>`），与已有 PCB 的关联随之断开**。本轮 PCB 尚为 0 器件、无关联可断，故安全；若 PCB 已有器件，**必须用 `replace`**，不能用 remove+add。
+
+**⑥ 结果**：PCB `PCB1_1` 导入 17 器件（BT1/C1–C5/J1/LED1/R1–R7/U1/U2），每个引脚都带网络（`pcb_Net.getNetlist` 的 `pinInfoMap[].net` 正常），`pcb_Document.save()` 返回 `true`。导入按器件坐标块状摆放（x 190–1267, y −280–−1616），还没有板框，未布线。
