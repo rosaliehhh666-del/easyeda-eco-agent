@@ -152,3 +152,22 @@
 - `getBomFile('x','csv')` 返回 `File`，`text()` 可读：17 件 → 14 行 BOM（含 `Quantity` 合并）。
 - `sch_Drc.check()` 返回 `false`（未深究，可能需先激活文档或传参）。
 - `waitForPersistReady({ projectId })` 返回 ok，`waitedMs=0`。
+
+---
+
+## API-7 · 云工程（ONLINE）持久化与网表读取的两条硬经验（2026-12-19）
+
+**① 云工程必须显式 `sch_Document.save()`，`waitForPersistReady` 对云工程返回 `notApplicable`**
+
+- 12/16 在 headless 会话写完 64 段导线、`waitForPersistReady` 返回 `{ ok: true, value: { notApplicable: true, waitedMs: 0 } }`，随即 `session close --destroy`；12/17 回读时 **17 个器件在，导线全丢**。
+- 12/19 重新补 51 段导线后调用 `eda.sch_Document.save()` → 返回 `true`；`getPersistState` 返回 `{ isFolder: false, pendingDocs: [], pendingManifest: false }`。
+- **结论**：ONLINE 云工程不能以 `waitForPersistReady` 作为落盘确认；写完必须调 `SCH_Document.save()`（`doc api --search save` 可见 `SCH_Document.save` / `PCB_Document.save`）。
+- 另：新建 headless 会话 `openProject` 同一云工程返回 `false`（已被用户窗口打开，不能双开），无法用第二会话冷读校验——只能在原会话 save 后回读。
+
+**② `sch_Netlist.getNetlist` 要求原理图页处于激活态**
+
+- 在用户窗口（项目已开但激活的不是原理图页）首次调用返回空串（`len=0, comps=0`）。
+- `dmt_EditorControl.openDocument(pageUuid)` + `waitForDocumentReady` + `waitForAllDocsConsistent` + 约 1.2s 后重读：`len=11658`、`comps=17`、12 个网络。
+- 刚写完导线立刻读也会得到空网表，需先等 `waitForAllDocsConsistent`。
+
+**③ 本次 51 段导线一次成功**：按 `get().pins` 绝对坐标、按位号+pinNumber 映射网络（U1 已换为 `LMC555CMX`，pin 1..8 编号与坐标不变；R7=12k）。12 网络 51 个引脚全部对上。
