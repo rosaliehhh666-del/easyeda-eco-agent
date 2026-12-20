@@ -1,8 +1,10 @@
 # easyeda-eco-agent
 
-> 原理图**增量改版 Agent** —— 在已有工程上做最小改动，自己检查、自己修正，直到电路真的对。
+> **Delta · 原理图增量改版 Agent** —— 在已有原理图上做最小改动，自己检查、自己修正，直到电路真的对；失败可回滚，全程可离线重放。
 
 `#嘉立创EDA AI生态热身赛`
+
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；CLI 链路已在客户端 4.1.128 上验证（M0）；**`src/eir/` 代码尚未开始**（M1 于 12/23 开工）。下文命令与预期结果是目标态，不是已运行结果；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -19,52 +21,70 @@
 
 第 3 个问题是本项目与同类作品的分界点。**连上了不等于连对了**——LED 直连 3V3 也能通过所有几何检查，但少了限流电阻。
 
-## 核心机制：闭环收敛
+本项目只做原理图域；只支持**本地文件夹 `.eprj3` 工程**；不做 PCB、不做从零生成。
 
-Agent 不是改一次就交差，而是 **改 → 看 → 判断 → 再改**，直到器件用法级规则全部通过。
+## 核心机制：`changeset/v1` 闭环收敛
 
 ```
-需求
+需求（已有本地 .eprj3 工程 + blocks.yaml）
  │
  ▼
-① plan   ──▶ patch.rN.json（含 base 哈希 / locked / expected）
+⓪ eir doctor ──▶ capabilities.json（三态；critical 缺失 → BLOCKED，退出码 2）
  │
-② apply  ──▶ 重置基线 → 事务写入 → 双屏障
+ ▼
+① eir snapshot ─▶ 快照 + 四哈希（raw / semantic / intent / protected）
+ │                  网络身份 = 引脚端点集合哈希（网络名不参与）
+ ▼
+② eir plan ────▶ changeset.vN.json（baseline 四哈希 / preconditions /
+ │                  operations ≤ 7 种 / protectedObjects / blockUpdates / postconditions）
+ ▼
+③ eir apply ───▶ 前置条件 → 备份清单 → 逐条写入 + 读回 → 屏障（可选）
+ │                 → 三证（读回 / 哈希 / 独立网表）
+ ▼
+④ eir verify ──▶ 6 类断言 + 全局规则 + 回归 + 保护对象 ──▶ 三态结果
  │
-③ observe ─▶ 网表 / BOM / ERC（导出主路径 + Source 几何兜底）
- │
-④ reflect ─▶ 5 条器件用法规则 + expected 断言比对 ──▶ 结构化诊断
- │
- ├─ 通过 ─────────────▶ 收敛报告（含每轮轨迹）
- ├─ 不通过 且 N<上限 ──▶ 回到 ①
- └─ 不通过 且 N=上限 ──▶ 停止 + 回滚基线 + 报「未收敛」
+ ├─ 全 PASS ───────────────────▶ 报告（每轮变更单、诊断、差异、三证证据）
+ ├─ 不通过且未触停机规则 ─────▶ 回到 ②（从基线重算）
+ └─ 触发上限 / 非单调 / 同签名 ─▶ 停止 + 回滚 + 报「未收敛」与阻塞断言
 ```
 
-三个硬约束：
+四条硬约束：
 
-- **从基线重算**：每轮补丁都是「基线 → 目标」的完整描述，可独立重放，不会越改越偏。
-- **expected 必填**：模型先声明改完应该是什么样，再被机器检验。输出因此可被证伪。
-- **规则只判定不自动修**：修正动作仍由模型生成补丁，规则引擎保持确定性。
+- **从基线重算**：每轮变更单都是「基线 → 目标」的完整描述，可独立重放，不会越改越偏。
+- **契约由引擎判定**：`preconditions` / `postconditions` / `blockUpdates` 必填，通过与否由引擎逐条判定，模型不得自述通过。
+- **规则只判定不自动修**：修正动作仍由模型生成变更单，规则引擎保持确定性。
+- **有界收敛**：迭代上限 + 失败断言数须单调下降 + 同诊断签名连续两轮即停 + 修正轮只能触碰失败断言的依赖闭包。
 
-## 设计意图显式化：从「通用规则」升到「块级意图」
+允许的 op 只有 7 种，枚举外一律拒绝：
+
+`ensure_component` · `remove_component` · `set_property` · `replace_component` · `ensure_net_label` · `ensure_connection` · `disconnect_pin`
+
+## 设计意图显式化：`blocks/v1`
 
 KiCad 的 ERC 通过 `Pin Conflicts Map` 用引脚电气类型判冲突；客户端自身也提供 ERC/DRC。**本项目不重写 ERC**，而是补两层它查不出的东西。
 
-**第一层：器件用法。** 「LED 必须有串联电阻」这类规则谁都能写，可替代性高。因此本项目不让规则漂浮在器件层，而是绑定到功能块：
+**第一层：块级设计意图。** 意图由用户显式声明（不让 AI 推断），并编译为 6 种确定性断言：
 
 ```yaml
-- id: POWER_INDICATOR
-  refs: [R1, LED1]
-  intent: power_on_indicator
-  params: { supply_net: 3V3 }
-  requires: [current_limit, polarity]
+version: 1
+blocks:
+  - id: POWER_INDICATOR
+    intent: power_on_indicator
+    members: [R1, LED1]
+    ports:
+      - { id: VIN, net: 3V3, role: supply }
+      - { id: GND, net: GND, role: ground }
+    requires:
+      - id: current_limit
+        assert:
+          all:
+            - { type: path_matches, from: { port: VIN }, to: { port: GND }, through: [{ ref: LED1 }, { kind: resistor }] }
+            - { type: no_bypass_path, from: { port: VIN }, to: { port: GND }, must_pass_through: [{ kind: resistor }] }
 ```
 
-诊断因此从「LED1 缺限流」变成「新增对象落入 `POWER_INDICATOR` 块，未满足 `current_limit`；该块电源域为 3V3」。
+6 种断言类型：`path_matches`（有序路径）、`no_bypass_path`（禁止旁路）、`pin_connected`（引脚归属）、`net_equivalent`（同网，按端点集合）、`nets_not_equivalent`（防短接）、`diff_allowlist`（允许差异白名单）。完整语法见 `docs/03-技术方案.md` §4。
 
-**意图由用户显式声明，不由 AI 推断。** 功能块聚类没有标准答案，误判会污染整条闭环；显式声明换来确定性、可审阅、可版本化——而且它把只存在于工程师脑子里的设计意图，变成了机器可校验的工程产物。
-
-**第二层：硬件回归。** 删除一个功能块时，真问题不是"删干净了吗"，而是"有没有连带伤到别的功能"：
+**第二层：硬件回归。** 删除一个功能块时，真问题不是"删干净了吗"，而是"有没有连带伤到别的"：
 
 ```yaml
 - id: RG-LDO
@@ -72,114 +92,130 @@ KiCad 的 ERC 通过 `Pin Conflicts Map` 用引脚电气类型判冲突；客户
   assert: { block: LDO_RAIL, state: present, requires_pass: [input_cap, output_cap, no_reverse] }
 ```
 
-`cases/neg/` 提供反例（人为破坏 LDO 后回归必须 FAIL），防止回归测试变成"永远绿灯"的假测试。
+`cases/neg/` 提供反例（人为破坏 LDO 后 `RG-LDO` 必须 FAIL），防止回归测试变成"永远绿灯"的假测试。
 
-## 三证正确性：不信任 BETA 屏障
+## 四哈希与三证：不信任 BETA 屏障
 
-官方文档明确 `waitForPersistReady` 处于 BETA（原文：「请不要将它用于任何正式环境」），`getGeometry` / `setNoConnect` 亦为 BETA。
+**网络身份 = 引脚端点集合**（如 `C1.1, R2.2, U1.6, U1.2` 的排序哈希）。只改网络名属 `display_only`，不算电气变化；名字不变而端点变了才是差异。
 
-因此**屏障是性能优化，不是正确性保证**。提交前必须走完三证：
+| 哈希 | 覆盖 | 不覆盖 |
+|---|---|---|
+| `raw_hash` | 工程源文件清单 + 逐文件 sha256 | 备份/轨迹、临时文件、日志 |
+| `semantic_hash` | 器件 + 引脚归属 + 网络端点集合 | 坐标、符号摆放、网络显示名、颜色 |
+| `intent_hash` | 规范化后的 `blocks.yaml` | — |
+| `protected_hash` | 仅 `protectedObjects` 选中的对象 | 其他一切 |
+
+官方文档明确 `waitForPersistReady` 处于 BETA（原文：「请不要将它用于任何正式环境」），`getGeometry` / `setNoConnect` 亦为 BETA。因此**屏障是性能优化，不是正确性保证**；正确性只由三证证明：
 
 | 证 | 证明什么 |
 |---|---|
 | 读回 | 写入真的生效，而非仅入队 |
-| 目录哈希 | 回滚彻底、工程指纹一致 |
+| 哈希 | 回滚彻底、保护对象未动、改动受控 |
 | 独立网表比对 | 拓扑正确，不依赖画布与屏障 |
 
-能力不可用时显式降级并在报告标注，**不允许静默降级**。
+**能力三态**：启动探测生成 `capabilities.json`；每条断言结果是 PASS / FAIL / SKIP。依赖不可用能力的断言只能 SKIP，**不得降级为属性级 PASS**；`critical SKIP` 直接 `BLOCKED`（退出码 2）；降级必须写进报告——静默降级计 0。
 
 ## 安装
 
 | 项 | 要求 |
 |---|---|
-| 客户端 | 嘉立创EDA专业版桌面版 **≥ v4.1.118**（CLI 需 v4.1.70+） |
+| 客户端 | 嘉立创EDA专业版桌面版 **≥ v4.1.118**（实测 4.1.128；CLI 需 v4.1.70+） |
 | 浏览器版 | **不支持**，CLI 仅存在于桌面客户端 |
+| 工程 | **本地文件夹 `.eprj3`**；在线云工程（ONLINE）不支持（`E_UNSUPPORTED_PROJECT_MODE`） |
 | Python | ≥ 3.10 |
 
 ```bash
 git clone https://github.com/<your-name>/easyeda-eco-agent.git
 cd easyeda-eco-agent
 pip install -e .
-eco doctor        # 硬性校验客户端版本与桥接状态
+eir doctor --out capabilities.json   # 校验客户端版本、桥接状态、能力清单
 ```
 
 ## 运行
 
 ```bash
 # 闭环：一句话进去，自己循环到通过
-eco loop --project cases/_baseline/board.eprj3 \
+eir loop --project cases/_baseline/board.eprj3 \
+         --blocks cases/_baseline/blocks.yaml \
          --request "$(cat cases/t1-indicator/request.md)" \
          --max-iters 5 --out cases/t1-indicator/out
 
-# 逐轮复现收敛轨迹（无需模型）
-eco replay --trajectory cases/t1-indicator/out/trajectory.json
+# 逐轮复现收敛轨迹（无需模型与 API Key）
+eir replay --trajectory cases/t1-indicator/out/trajectory.json
 
-# 规则套件（正反例）
-eco rules test --suite cases/rules/ --format md
+# 断言套件（6 种类型正反例）
+eir intent test --suite cases/intent/ --format md
+
+# 验收表自检
+python -m eir.selftest --project cases/_baseline/board.eprj3 --all
 ```
 
-## 案例与预期结果
+退出码：`0=PASS`　`1=FAIL`　`2=BLOCKED`　`3=INVALID_INPUT`　`4=ROLLBACK_FAILED`（回滚失败为独立终态）。
+
+## 案例与预期结果（设计预期）
 
 | 案例 | 输入 | 预期 |
 |---|---|---|
-| **T1** 模糊需求引发纠错 | 「在 3V3 上加一个电源指示灯」（**不提限流电阻**） | r1：SR1 FAIL（LED 无串联电阻）→ r2：补 1k 电阻 → PASS；BOM `+2/-0/~0`；约束 4/4 |
-| **R1–R5** 规则套件 | 每规则 1 正例 1 反例 | 正例 PASS、反例 FAIL 且 rule_id 正确；误报率 ≤ 1/10（实测值见下） |
-| **E3** 事务回滚 | 注入非法补丁 | `rolled_back=true`，哈希与改前逐字节一致 |
-| **E4** 不收敛即停 | 「把指示灯接到 12V 域」（基线无 12V） | 3 次后停止、回滚、报告阻塞规则 SR4 |
-| T2/T3（可选） | 删蜂鸣器保测试点 / 换供电 | 加分项，不计入完赛 |
+| **T1** 模糊需求引发纠错 | 「在 3V3 上加一个电源指示灯」（**不提限流电阻**） | r1：`POWER_INDICATOR.current_limit` FAIL（`no_bypass_path`）→ r2：补 1k 电阻 → PASS；BOM `+2/-0/~0`；`semantic_hash` 变化 ⊆ `diff_allowlist` |
+| **I1–I6** 断言套件 | 6 种断言类型的正例 / 反例各一 | 正例 PASS、反例 FAIL 且由该类型给出；检出率 100% |
+| **N1** 回归反例 | 人为破坏 LDO 输出电容 | `RG-LDO` 必须 FAIL（防假测试） |
+| **E3** 事务回滚 | 注入非法 changeset | `rolled_back=true`，`restored.raw_hash == before.raw_hash` |
+| **E4** 不收敛即停 | 「把指示灯接到不存在的 12V 域」 | 3 次后停止、回滚、报阻塞断言，退出码 1 |
+| **F1–F6** 故障注入 | 读回不一致 / 持久化超时 / 网表失败 / 运行中人工修改 / 回滚中断 / 模型越权 | 分别回滚、降级标注、BLOCKED、零写入或中止；回滚中断 → 退出码 4 |
+| T2 / T3（M2、可选） | 删蜂鸣器保测试点 / 供电换型 | 加分项，不计入完赛 |
 
-一键回归：
-
-```bash
-bash cases/run-all.sh
-```
+一键回归（`bash cases/run-all.sh`）预期：
 
 ```
-T1  indicator-loop     PASS   rounds=2   r1:SR1-FAIL  r2:PASS
-R1  sr1-led-limit      PASS   positive=PASS  negative=FAIL
-R2  sr2-i2c-pullup     PASS   positive=PASS  negative=FAIL
-R3  sr3-ldo-cap        PASS   positive=PASS  negative=FAIL
-R4  sr4-power-short    PASS   positive=PASS  negative=FAIL
-R5  sr5-dangling-net   PASS   positive=PASS  negative=FAIL
-E3  rollback           PASS   restored  hash identical
-E4  no-converge        PASS   stopped@3  restored
-误报率 0/10
+T1  indicator-loop      PASS  rounds=2  r1:POWER_INDICATOR.current_limit-FAIL  r2:PASS
+T2  remove-block        PASS  bom +0/-4  RG-LDO/RG-TESTPOINT/RG-PROTECT PASS
+I   intent-suite        PASS  6/6 types  pos=PASS neg=FAIL
+N1  regression-neg      PASS  RG-LDO correctly FAIL（非假测试）
+F1–F6 fault-injection   PASS  回滚 / 降级 / BLOCKED / 中止 / 退出码 4 / 零写入
+E1–E7 anomalies         PASS  错误码与零写入 / 回滚
+G   golden（可选）       PASS  semantic_hash unchanged
 ```
+
+量化指标：断言检出率 100% · 受保护对象误改率 0 · 离线重放一致率 100% · 回滚成功率 100% · 静默降级 0。
 
 ## 能力边界（V1）
 
-请求以下变更时返回 `not_supported`，并给出替代方案：
+请求以下变更时返回 `E_NOT_SUPPORTED`，并给出替代方案：
 
-- PCB 布局 / 布线 / 层数（`PCB_SourcePrimitiveComponent` 标注为 alpha）
+- PCB 布局 / 布线 / 层数 / 一致性（PCB 源数据标注 alpha；只读保护默认 SKIP；列 roadmap V3）
 - 从零生成整板（官方已有 `using-easyeda-cli-to-design-pcb-with-ai`）
 - 结构件与外壳（官方已有 `eext-pcb-enclosure-generator`）
 - 仿真与 SI/PI（官方已有 `eext-simulation-with-ngspice`）
+- 在线云工程改版（V1 仅支持本地文件夹 `.eprj3`）
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
-| [docs/00-方向与亮点.md](docs/00-方向与亮点.md) | 方向定稿、六个亮点、阶段决策门 |
+| [docs/00-方向与亮点.md](docs/00-方向与亮点.md) | 方向、七个亮点、M0–M4 决策门 |
 | [docs/01-立项书.md](docs/01-立项书.md) | 问题定义、目标与非目标、与官方实现的关系 |
-| [docs/02-验收表.md](docs/02-验收表.md) | 每条目标对应的命令与判据（含 G10–G13 闭环项） |
-| [docs/03-技术方案.md](docs/03-技术方案.md) | 闭环控制器、Patch DSL、规则引擎、事务模型 |
-| [docs/04-测试案例.md](docs/04-测试案例.md) | T1 收敛案例 + 规则套件 + E1–E4 异常 |
-| [docs/05-里程碑.md](docs/05-里程碑.md) | 四阶段排期、决策门、commit 节奏 |
+| [docs/02-验收表.md](docs/02-验收表.md) | 每条目标对应的命令与判据（四哈希 / 7 op / 6 断言 / 三态 / G20–G22） |
+| [docs/03-技术方案.md](docs/03-技术方案.md) | 四层与模块、`changeset/v1`、`blocks/v1`、四哈希、三证、事务、待实测 |
+| [docs/04-测试案例.md](docs/04-测试案例.md) | T1/T2/T3、I1–I6、N1、F1–F6、E1–E7、golden |
+| [docs/05-里程碑.md](docs/05-里程碑.md) | M0–M4 排期、决策门、commit 节奏 |
+| [docs/06-报名立项表填写.md](docs/06-报名立项表填写.md) | 报名资料（已提交，不改） |
+| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…8 实测事实（屏障 BETA、导出走 invoke、云工程 save() 等） |
+| [docs/08-方案评审与合并.md](docs/08-方案评审与合并.md) | v0.4 合并纪要（采纳与裁剪项） |
+| [docs/09-总览与防跑偏.md](docs/09-总览与防跑偏.md) | 一页看清边界、现状与下一步 |
 
 ## 开发状态
 
-- [x] 方向定稿（v0.2）、验收表、技术方案、案例设计
-- [ ] 环境验证（客户端 ≥ v4.1.118）
-- [ ] `eco snapshot`
-- [ ] `eco apply`（事务 + 从基线重算 + 回滚）
-- [ ] 网表构造（双路径）
-- [ ] 规则引擎 SR1–SR5 + 误报率实测
-- [ ] `eco loop` 闭环控制器
-- [ ] T1 收敛案例 + 规则套件
-- [ ] 多模型兼容矩阵
-- [ ] 演示视频
+- [x] 方案 v0.4 回填（`docs/00–05`、`README.md`、`SKILL.md` 命名统一为 `eir`）
+- [x] 客户端 4.1.128 升级与 CLI 链路验证（M0，用 555 练习实跑）
+- [ ] 本地文件夹 `.eprj3` 工程探测（M0 余项，12/22 前）
+- [ ] `src/eir/`：adapter / snapshot（四哈希）/ graph / blocks / changeset / assertions / executor / loop / report / matrix / selftest
+- [ ] `cases/_baseline` 基线板 + `blocks.yaml` + `tests.yaml`
+- [ ] T1 收敛 + 断言套件 + 回归反例 + 故障注入（M1–M2）
+- [ ] 多模型矩阵（≥2 家底线，冲 3 家；M4）
+- [ ] 演示视频（M4）
+- [ ] GitHub 公开仓库 remote push（本地连续 commit 已有）
 
-> 本表每周更新，与 commit 记录同步。
+> 本表随 commit 更新，与 `docs/05-里程碑.md` 同步。
 
 ## 许可证
 
