@@ -281,3 +281,38 @@
 - 客户端仍可正常打开并读文档树/网表；**基线板生成前需要决定：修模板补齐字段，或直接用客户端另存后的文件作为基线**。
 
 **⑤ 仍未测**：写入（add component/wire）后本地文件夹能否落盘、`getPersistState` / `waitForPersistReady` 在本地文件夹工程的行为、是否必须 `save()`、写入期间目录是否出现临时文件（`raw_hash` 排除规则）、以及 `replace`/回滚在该工程上的实际表现。
+
+---
+
+## API-11 · 门 0 最小写入：本地文件夹工程的落盘、`waitForPersistReady`、重开持久化（2026-12-20 实测）
+
+工程：`.eir_tmp/probe-eprj3/DeltaProbe`（API-10 生成的空工程）；全程 headless 会话，结束后无残留。
+
+**① 写入与读回**
+
+- 激活 P1 页后 `getPersistState({projectId})` = `{ isFolder: true, pendingDocs: [], pendingManifest: false }`。
+- `sch_SourcePrimitiveComponent.add({ projectId, schematicName: 'Schematic1', pageName: 'P1', libraryUuid: '0819…e87', name: '0603WAF1002T5E', x: 300, y: 200, designator: 'R1' })` → `ok:true`，`primitiveId = 6d473390c27efe8b`。
+- 立即 `get({designator:'R1'})` 读回：`x=300, y=200, Value=10kΩ, Footprint=2815013b9ea7f46a`，引脚 `1@280,200`、`2@320,200`。
+
+**② 落盘：本地文件夹工程**不需要 `save()`**，`waitForPersistReady` 真实生效**
+
+- add 后立即 `getPersistState` = `{ isFolder: true, pendingDocs: ["d1220a4c19e21678"], pendingManifest: true, lastPersistAt: … }`。
+- `sch_SourceDocument.waitForPersistReady({ projectId })` → `{ waitedMs: 971, pendingDocs: [] }`（本地文件夹工程有真实等待；不同于在线工程的 `notApplicable`）。
+- 此时**尚未调 `save()`**，磁盘已更新：
+  - `sch/Schematic1/P1.esch2`：67 276 → 95 106 B（+27 830 B，写入 R1 并内嵌其 DEVICE/SYMBOL 文档）；
+  - `DeltaProbe.eprj3`：1 703 B，大小不变但 sha256 变化（索引/时间戳更新）；
+  - 其余 3 个文件不变；目录仍为 5 个文件，**无临时/额外文件**。
+- 随后 `sch_Document.save()` 返回 `true`，触发 `pendingDocs: ["2013aea2e374bac2"]`（Schematic1 容器）→ `waitForPersistReady` 54 ms；磁盘内容无进一步变化（已在前一步落盘）。
+- `session close --destroy` 后磁盘哈希不变。
+
+**③ 重开验证（新 headless 会话）**
+
+- `waitForReady()` 返回 `true`、`getReadyState() = ready`，**但立刻读 `getAllBoardsInfo()` 仍可能拿到空的 `schematic.page`**（首脚本在 `b0.schematic.page[0].uuid` 报 TypeError）；等待约 2 s 后正常。→ 适配层在重开后应**轮询直到 `boards[0].schematic.page.length > 0`**，不能只靠 `waitForReady`。
+- 激活 P1、等一致屏障 + 1.5 s 后读 `getNetlist('JLCEDA')`：`components` 数 = 1，R1（`0603WAF1002T5E`，10kΩ，引脚 1/2，均未连网）；`get({designator:'R1'})` 的 `primitiveId` 仍为 `6d473390c27efe8b`，坐标/值/封装/引脚一致——**已持久化跨会话**。
+- 重开并关闭后，5 个文件哈希与写入后完全相同（重开不改文件）。
+
+**④ 对设计的直接含义**（已同步 `docs/03` §11、`docs/05`）
+
+- 本地文件夹工程：`raw_hash` 稳定（只有真实写入会改变文件）；写入后 `waitForPersistReady` 可作"磁盘就绪等待"，**正确性仍由读回 + 哈希 + 网表三证判定**（屏障是等待，不是证明）。
+- 单次写入路径：`add` → 读回 → `waitForPersistReady` → 盘上校验；`save()` 对本地文件夹工程非必需（但无害）。
+- 待测（进入 M1）：导线写入（`sch_SourcePrimitiveWire.add` + `net`）后网表连通与落盘；`remove`/`replace` 在本地文件夹工程上的行为；按备份清单恢复后的哈希一致性（回滚）；写入期间锁/并发行为。

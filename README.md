@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；CLI 链路已在客户端 4.1.128 上验证（M0）；**`src/eir/` 代码尚未开始**（M1 于 12/23 开工）。下文命令与预期结果是目标态，不是已运行结果；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 已完成（555 练习链 + 本地文件夹 `.eprj3` 工程：生成、headless 打开、写入 R1 落盘、重开仍在，`docs/07` API-10/11）；**`src/eir/` 代码尚未开始**（M1 于 12/23 开工）。下文命令与预期结果是目标态，不是已运行结果；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -207,7 +207,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 
 - [x] 方案 v0.4 回填（`docs/00–05`、`README.md`、`SKILL.md` 命名统一为 `eir`）
 - [x] 客户端 4.1.128 升级与 CLI 链路验证（M0，用 555 练习实跑）
-- [ ] 本地文件夹 `.eprj3` 工程探测（M0 余项，12/22 前）
+- [x] 本地文件夹 `.eprj3` 工程探测：生成、headless 打开、写入 `add` 落盘、重开持久化、哈希稳定（门 0，`docs/07` API-10/11）
 - [ ] `src/eir/`：adapter / snapshot（四哈希）/ graph / blocks / changeset / assertions / executor / loop / report / matrix / selftest
 - [ ] `cases/_baseline` 基线板 + `blocks.yaml` + `tests.yaml`
 - [ ] T1 收敛 + 断言套件 + 回归反例 + 故障注入（M1–M2）
