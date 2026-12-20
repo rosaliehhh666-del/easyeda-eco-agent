@@ -129,15 +129,16 @@ def run_regression(
                 capabilities=capabilities,
                 before=before,
             )
-            checks.append(
-                {
-                    "kind": "assertion",
-                    "state": result["state"],
-                    "type": result.get("type"),
-                    "assertion": test["assert"],
-                    "evidence": result.get("evidence"),
-                }
-            )
+            check_entry = {
+                "kind": "assertion",
+                "state": result["state"],
+                "type": result.get("type"),
+                "assertion": test["assert"],
+                "evidence": result.get("evidence"),
+            }
+            if result.get("capability"):
+                check_entry["capability"] = result["capability"]
+            checks.append(check_entry)
         states = [check["state"] for check in checks]
         if not states:
             state = assertions.SKIP

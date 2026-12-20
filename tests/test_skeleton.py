@@ -121,7 +121,7 @@ class CliSkeletonTest(unittest.TestCase):
     def test_stub_command_reports_not_implemented(self) -> None:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code = cli.main(["verify", "--project", "whatever"])
+            code = cli.main(["export", "--project", "whatever"])
         self.assertEqual(code, errors.EXIT_FAIL)
         payload = json.loads(buf.getvalue())
         self.assertFalse(payload["ok"])

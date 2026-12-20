@@ -1,0 +1,36 @@
+# 兼容性矩阵的 Provider 配置（providers/v1）
+# 每个 provider 是一个 planner 后端：给定 snapshot / request / diagnosis / round，
+# 产出 changeset/v1 JSON；schema、前置条件、孤儿器件与闭包均由 eir 引擎校验，模型不得自述通过。
+#
+# type: builtin-template  离线确定性模板（kind: reference；验证矩阵机制本身，不代表任何模型）
+# type: command           外部命令（LLM 适配器；kind: model）。eir 在命令后追加：
+#   --snapshot <snapshot.json> --request-file <request.txt> --diagnosis <diagnosis.json>
+#   --round <n> --changeset-id <id> --out <changeset.json>
+# 命令须把 changeset/v1 JSON 写到 --out 并以退出码 0 返回；非 0 / 超时 / 无输出按失败记录。
+#
+# 说明（如实声明）：真实多模型单元格（M1 底线 ≥2 家、加分 ≥3 家）计划在 M4 接入并运行；
+# 当前仓库只启用离线的参考实现，保证矩阵 / 记录 / 判定链路可离线验证。
+version: 1
+providers:
+  - id: offline-template
+    name: "Delta offline template planner"
+    version: "1.0.0"
+    kind: reference
+    type: builtin-template
+    note: "确定性参考实现（无模型调用）；用于验证矩阵、逐格日志与判定链路"
+
+  # ── 真实模型接入示例（M4：填好适配器与凭据后取消注释；全部单元格使用同一 commit + 同一案例集）──
+  # - id: deepseek-v4
+  #   name: "DeepSeek V4.1 Flash"
+  #   version: "deepseek-v4.1-flash@2026-12"
+  #   kind: model
+  #   type: command
+  #   command: ["python", "scripts/llm_provider.py", "--provider", "deepseek", "--model", "deepseek-v4.1-flash"]
+  #   timeoutSec: 600
+  # - id: claude-sonnet
+  #   name: "Claude Sonnet"
+  #   version: "claude-sonnet-4-5@2026-11"
+  #   kind: model
+  #   type: command
+  #   command: ["python", "scripts/llm_provider.py", "--provider", "anthropic", "--model", "claude-sonnet-4-5"]
+  #   timeoutSec: 600

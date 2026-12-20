@@ -642,3 +642,61 @@ python -m eir snapshot --project cases/_baseline/board --blocks cases/_baseline/
 - 已实现：`doctor`、`snapshot`、`plan`、`apply`、`intent lint|run|test`、`regression run`、`loop`、`replay`。
 - 仍为 `E_NOT_IMPLEMENTED` 占位：`verify`、`golden`、`matrix`、`export`。
 - 性能观察：本次测试时本机 `lceda-pro open --headless true` 单次约 27 s（早些时候为 ~3 s，受本机客户端/环境影响），因此一次 2 轮 loop+replay 的 T1 脚本需数分钟；`cases/t1-indicator/run.py` 会在 stderr 输出阶段进度，不表示卡死。
+
+---
+
+## API-20 · M2：`eir verify`（六段检查）+ `report.py`（四件套 + 三证文件）+ `junit.xml`（2026-12-20）
+
+**① 实现落点**
+
+- `src/eir/verify.py`：`verify_snapshots` 纯函数（不触客户端/不写工程），六段检查：
+  - `intent`：有效 `blocks/v1` 先 `lint_blocks` 再 `evaluate_blocks`（`changeset.blockUpdates` 作为临时块声明应用到 after 快照；`before` 供 `diff_allowlist`）；
+  - `regression`：`tests.yaml` 套件；
+  - `global`：4 条与块无关的全局规则 —— `power_ground_short`（同一网络 identity 同时挂 ground 角色端口与 power/supply 角色端口；无 blocks 文档时 `SKIP` + `capability: blocks.ports`）、`single_endpoint_net`（只有 1 个端点的悬空网络）、`reference_unique`（重复位号）、`net_name_conflict`（同一标签对应多个 identity，或引脚 `netLabel` 与 `net` identity 不一致）；
+  - `protected`（G6）：`protectedObjects` 逐条改前/改后 `protected_state` 比对（`board_outline` 在 `pcb.readonly` 不可用时 `SKIP` 并进入 `degraded`），同时给出「选中对象 protected_hash」与「快照 protected_hash」的改前=改后；
+  - `diff`（G7）：四层 —— 文件层（`raw_hash` 相等 + `files[]` 清单逐文件 added/removed/changed/unchanged）、对象层（`diff_snapshots`）、电气层（`semantic_hash` 相等 + BOM delta + 网络新增/删除/仅改名）、意图层（`intent_hash`、块集合、断言状态 before→after、状态变化的 require 清单）；
+  - `trace`（G15）：三证 —— `readback`（把变更单 7 种 op 逐条在 after 快照上观察：新增/删除/属性/替换（含 `primitiveId` 保留校验）/连接/断开/标签）、`hash`（before 四哈希=changeset.baseline；`directoryRawMatchesSnapshot` 为在线快照时目录 raw 与快照 raw 一致）、`netlist`（before/after 端点集合网表差异 + 引脚-标签一致性 + `nets_changed` 后置条件期望核对）。
+- 三态与阻塞（G16）：任意段 FAIL → 整体 FAIL（1）；存在带 `capability` 的 SKIP 且该能力在 `capabilities.json` 中 `critical: true` → 整体 `BLOCKED`（2），`blockedBy.criticalSkips` 列出来源；非 critical SKIP → 状态 `SKIP`（退出码 2）；所有不可用能力 / SKIP 断言 / `board_outline` 降级均进入 `degraded` 清单（静默降级 0）。`assertions.evaluate_blocks` 与 `regression.run_regression` 现在把断言的 `capability` 字段保留到结果条目上（此前被丢弃）。
+- `src/eir/report.py`：`write_verify_report` 写 `report.json` / `report.md` / 自包含 `report.html`（内联 CSS、无脚本/外链，HTML 转义）/ `junit.xml`（每个 intent require、回归测试、全局规则、保护对象、三证为一个 testcase；FAIL→`<failure>`，SKIP/BLOCKED→`<skipped>`），并在存在 trace 时写 `readback.json` / `hashes.json` / `netlist.diff.json` 且回填 `trace.files`。`write_report` 按 schema 分派 verify / golden / matrix。
+- `src/eir/snapshot.py`：快照新增 `files: [{path,size,sha256}]`（与 `raw_hash` 同一清单；`take_snapshot` 一次 `file_manifest` 同时供哈希与文件层差异）；旧快照缺省为空列表。
+- `src/eir/cli.py`：`eir verify [--project P | --after snap.json] [--baseline snap.json] [--changeset c.json] [--blocks blocks.yaml] [--suite tests.yaml] [--capabilities caps.json] [--check NAME[,NAME]] [--trace] [--out DIR] [--format json|md]`。默认检查集按输入推导（有 blocks→intent；有 suite→regression；global 恒含；有 changeset+baseline→protected；有 baseline→diff；`--trace`→trace）；显式 `--check protected` 缺 changeset/baseline、`--check diff` 缺 baseline、`--check regression` 缺 suite、`--trace` 缺 changeset/baseline 均返回 `E_INVALID_INPUT`（退出码 3）；`--project` 只读取快照，不改工程。
+
+**② 真实客户端实跑（仓库外副本 `.eir_tmp/verify-lab/board`，基线未改）**
+
+1. `eir snapshot --blocks cases/_baseline/blocks.yaml` → before 快照（16 器件 / 8 网络）。
+2. `eir plan --spec` 生成 1-op 变更单：`set_property R1 Value 2kΩ`（1kΩ→2kΩ），`protectedObjects=[footprint:J1, net:J1.1, no_connect]`，postconditions=`bom_delta 0/0/0`、`intent_pass`、`regression_pass`、`protected_unchanged`、`diff_allowlist [{ref:R1}]`。
+3. `eir apply --blocks … --suite …` → exit 0，`state=COMMITTED`，5 条后置条件全 PASS，`diff.components.changed=[{ref:R1, fields:[value]}]`。
+4. `eir verify --project <copy> --baseline before.json --changeset cs.json --blocks … --suite … --trace --out verify-out/` → **exit 0，六段全 PASS**（`summary={intent:PASS, regression:PASS, global:PASS, protected:PASS, diff:PASS, trace:PASS}`；`degraded=[]`；耗时约 21 s）：
+   - intent 8/8 PASS（4 块 / 8 require）；regression 4/4 PASS；global 4/4 PASS（`power_ground_short` checkedNets=4、single_endpoint nets=8、components=16、labels=8）；
+   - protected：footprint J1 / net J1.1（端点 D1.1,F1.1,J1.1）/ no_connect（BZ1.3,BZ1.4）均 PASS，selected protected_hash `sha256:bdaaa5be…` 改前=改后，snapshot protected_hash 改前=改后；
+   - 四层差异：文件层仅 `sch/Schematic1/P1.esch2` 变更（`board.eprj3`、`pcb/PCB1.epcb2`、`ecfg`、`evar` 未变）；对象层 `R1 value`；电气层 semantic_hash `dac0d946… → 22a08090…`、BOM `+0/-0/~0 changed=1`；意图层 intent_hash 不变、断言状态 PASS→PASS、`changedRequires=[]`；
+   - trace：`readback` 1/1 PASS（set_property，Value 2kΩ 观察到）、`hash` PASS（baselineMatches=true、directoryRawMatchesSnapshot=true、changed={raw:true, semantic:true, intent:false, protected:false}）、`netlist` PASS（8 网 / 34 端点前后不变、pinConsistency=true）；
+   - 产物：`report.json`（78,100 B）/ `report.md`（5,754 B）/ `report.html`（19,453 B）/ `junit.xml`（1,947 B）/ `readback.json`（349 B）/ `hashes.json`（1,049 B）/ `netlist.diff.json`（351 B）。
+
+**③ 单测（`tests/test_verify.py`，32 项）**：全局规则 4 条正/反例（含短地、单端网、重复位号、标签冲突、无 blocks SKIP）；intent 合规 PASS / LED 旁路 FAIL / lint error FAIL；regression PASS/FAIL/SKIP；protected 逐条（footprint/net 改动 FAIL、`board_outline` SKIP→degraded、`pcb.readonly=available` 时 PASS、selected hash 比对）；四层差异（文件清单、对象、电气、意图层 require 状态变化）；readback 7 种 op 全路径 + 失败路径（未观察到/未知属性 SKIP/替换改 primitiveId FAIL/连接冲突 FAIL）；`--trace` 缺输入 E_INVALID_INPUT、`nets_changed` 期望不符 → trace FAIL；critical SKIP → BLOCKED（exit 2）且带 `capability` 字段、非 critical SKIP → SKIP；报告四件套 + 三证文件 + junit 解析 + HTML 自包含/转义；CLI 离线全链（exit 0/1/3）、`--check protected`、`--format md`、错误路径。
+
+---
+
+## API-21 · M2：`eir golden`（G22）真实客户端回环（2026-12-20）
+
+**① 实现（`src/eir/golden.py`）**
+
+- 流程：`take_snapshot`（before）→ 备份工程（`executor.backup_project`，置于临时目录）→ headless 打开 → 对每个位号 `sch_SourcePrimitiveComponent.get` 取 `properties`（剔除保留键）→ `sch_SourcePrimitiveComponent.update({pid, properties: 原值})` 强制原样写回 → `sch_Document.save()` → `sch_SourceDocument.waitForPersistReady({projectId})` → 关会话 → `take_snapshot`（after）→ 比较四哈希并用语义视图逐字段定位差异（组件 `uniqueId/device/symbol/footprint/value/manufacturerPart/supplierPart/pinNumbers` + 网络端点集合）+ 文件层 raw 差异。
+- 判定：`semantic_hash` 不变 **且** 写回完整（`written == requested`、无 errors、无写回异常）→ PASS（0）；任一不满足 → FAIL（1），并立即用 golden 前备份 `restore_project` 逐字节恢复（`restored` 字段记录；恢复失败保留 `backupDir`）。`raw_hash` 允许变化并如实报告文件清单差异。
+- CLI：`eir golden --project <p> [--blocks blocks.yaml] [--out DIR] [--exe PATH]`；`--out` 写 `golden.json` + `golden.md`。
+
+**② 真实实跑（`.eir_tmp/golden-lab/board`，基线副本）**
+
+```
+python -m eir golden --project .eir_tmp/golden-lab/board --out .eir_tmp/golden-out
+exit=0  state=PASS  ok=True  semanticEqual=True  rawEqual=False
+hashEquality: {raw: False, semantic: True, intent: True, protected: True}
+writtenBack: {ok: True, requested: 16, written: 16, errors: [], saveOk: True, persist: {ok: True, value: {waitedMs: 528, pendingDocs: []}}}
+rawFileDiff.files: changed=[sch/Schematic1/P1.esch2]; unchanged=[board.eprj3, pcb/PCB1.epcb2, sch/Schematic1/Schematic1.ecfg, sch/Schematic1/Schematic1.evar]
+raw: 41f0bc10… → 35f1a7be…
+耗时 74.7 s（含 2 次快照 + 1 次写回会话）
+```
+
+结论：16/16 器件经 `update` 原样写回 + `save()` + 屏障后，`semantic_hash` / `intent_hash` / `protected_hash` 全部不变；`raw_hash` 变化仅来自 `P1.esch2` 的重新序列化（`board.eprj3` 索引未变），与 G22 判据一致。
+
+**③ 单测（`tests/test_golden.py`，12 项）**：`compare_roundtrip` 同快照无差异、仅 raw 变化保持语义相等并报告文件变更、语义字段变化逐字段定位（MPN/value）、组件/网络增删；`run_golden` PASS（semantic 不变，raw 变）；语义变化 → FAIL + 自动恢复备份且工程 raw 回到原值；写回不完整/写回异常 → FAIL + 恢复；缺工程 `E_PROJECT_NOT_FOUND`（3）、非本地工程 `E_UNSUPPORTED_PROJECT_MODE`（2）；CLI 成功写 `golden.json/md` 与失败退出码 1。

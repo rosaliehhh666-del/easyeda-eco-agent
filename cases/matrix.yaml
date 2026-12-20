@@ -1,0 +1,16 @@
+# 多模型 / 多 Provider 矩阵的案例清单（matrix cases/v1）
+# 用法：eir matrix --cases cases/ --providers providers.yaml [--record --out DIR]
+# 约定：路径相对本文件所在目录（cases/）；每个（案例 × 厂商）单元格都在独立临时副本上运行，
+#       不会修改仓库内基线；expect 描述该案例的期望判定（默认 state: PASSED）。
+version: 1
+cases:
+  - id: T1-indicator
+    description: "模糊需求触发闭环纠错：r1 current_limit 拦截回滚 → r2 补限流电阻提交"
+    requestFile: t1-indicator/request.md
+    project: _baseline/board
+    blocks: _baseline/blocks.yaml
+    suite: _baseline/tests.yaml
+    maxIters: 5
+    expect:
+      state: PASSED
+      minRounds: 2

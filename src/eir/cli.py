@@ -1,8 +1,9 @@
 """``eir`` command line entry point.
 
-Implemented: ``doctor``, ``snapshot``, ``plan``, ``apply``, ``intent lint|run|test``, ``regression run``, ``loop``.
-Every other command from ``docs/02-验收表.md`` is registered as an explicit
-``E_NOT_IMPLEMENTED`` stub so callers get a machine-readable answer.
+Implemented: ``doctor``, ``snapshot``, ``plan``, ``apply``, ``verify``,
+``golden``, ``intent lint|run|test``, ``regression run``, ``loop``, ``replay``,
+``matrix``.  ``export`` (BOM/manufacture data) is still registered as an
+explicit ``E_NOT_IMPLEMENTED`` stub so callers get a machine-readable answer.
 """
 from __future__ import annotations
 
@@ -11,8 +12,11 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, assertions, executor, intenttest, loop as loop_mod, planner, regression, snapshot
+from . import __version__, assertions, executor, golden, intenttest, loop as loop_mod, planner, regression, snapshot
 from . import blocks as blocks_mod
+from . import matrix as matrix_mod
+from . import report as report_mod
+from . import verify as verify_mod
 from .adapter import (
     MIN_CLIENT_VERSION,
     AdapterError,
@@ -21,6 +25,7 @@ from .adapter import (
     format_version,
     is_local_folder_project,
     parse_version,
+    resolve_project_index,
 )
 from .errors import (
     E_ADAPTER_UNAVAILABLE,
@@ -37,9 +42,6 @@ from .errors import (
 )
 
 _STUB_COMMANDS: dict[str, str] = {
-    "verify": "assertions + global rules + regression + diff (docs/03 §4)",
-    "golden": "golden test: read -> write back unchanged -> semantic_hash unchanged",
-    "matrix": "multi-model compatibility matrix",
     "export": "export BOM / manufacture data",
 }
 
@@ -435,12 +437,139 @@ def _cmd_replay(args: argparse.Namespace) -> int:
     return EXIT_OK if report.get("ok") else EXIT_FAIL
 
 
+def _take_live_snapshot(project: str, *, blocks: str | None, exe: str | None):
+    try:
+        return snapshot.take_snapshot(project, blocks_path=blocks, exe=exe)
+    except FileNotFoundError as exc:
+        raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+    except ValueError as exc:
+        raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+    except AdapterError as exc:
+        message = str(exc)
+        if message.startswith("project not found") or "no .eprj3 index" in message:
+            raise EirError(E_PROJECT_NOT_FOUND, message, exit_code=EXIT_INVALID_INPUT) from exc
+        if "unsupported project mode" in message:
+            raise EirError(E_UNSUPPORTED_PROJECT_MODE, message, exit_code=EXIT_INVALID_INPUT) from exc
+        if "snapshot read failed" in message or "snapshot read returned" in message:
+            raise EirError(E_SNAPSHOT_FAILED, message, exit_code=EXIT_FAIL) from exc
+        raise EirError(E_ADAPTER_UNAVAILABLE, message, exit_code=EXIT_BLOCKED) from exc
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    raw_checks: list[str] = []
+    for item in args.check or []:
+        for part in str(item).split(","):
+            part = part.strip()
+            if part:
+                raw_checks.append(part)
+    if args.project and args.after:
+        raise EirError(E_INVALID_INPUT, "use either --project or --after, not both", exit_code=EXIT_INVALID_INPUT)
+    if not args.project and not args.after:
+        raise EirError(E_INVALID_INPUT, "provide --project <dir> or --after <snapshot.json>", exit_code=EXIT_INVALID_INPUT)
+
+    blocks_doc = _load_blocks_file(args.blocks) if args.blocks else None
+    suite_doc = _load_suite_file(args.suite) if args.suite else None
+    capabilities = _load_json_file(args.capabilities, "capabilities") if args.capabilities else None
+    changeset_doc = _load_json_file(args.changeset, "changeset") if args.changeset else None
+    baseline = _load_snapshot_file(args.baseline) if args.baseline else None
+
+    meta: dict[str, object] = {"live": bool(args.project)}
+    directory_raw = None
+    if args.project:
+        try:
+            index = resolve_project_index(args.project)
+        except AdapterError as exc:
+            raise EirError(E_PROJECT_NOT_FOUND, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+        if index.suffix.lower() != ".eprj3":
+            raise EirError(
+                E_UNSUPPORTED_PROJECT_MODE,
+                f"only local folder .eprj3 projects are supported: {index}",
+                exit_code=EXIT_BLOCKED,
+            )
+        after = _take_live_snapshot(str(index.parent), blocks=args.blocks, exe=args.exe)
+        directory_raw = snapshot.raw_hash(index.parent)
+        meta["projectPath"] = str(index)
+    else:
+        after = _load_snapshot_file(args.after)
+
+    checks_requested = [c for c in raw_checks if c != "all"]
+    if raw_checks and "all" not in raw_checks and len(checks_requested) == len(raw_checks):
+        checks = checks_requested
+    else:
+        checks = []
+        effective_blocks = blocks_doc
+        if effective_blocks is None and isinstance(after.get("blocks"), dict):
+            effective_blocks = after["blocks"]
+        if effective_blocks is None and isinstance(baseline, dict) and isinstance(baseline.get("blocks"), dict):
+            effective_blocks = baseline["blocks"]
+        if effective_blocks is not None:
+            checks.append("intent")
+        if suite_doc is not None:
+            checks.append("regression")
+        checks.append("global")
+        if changeset_doc is not None and baseline is not None:
+            checks.append("protected")
+        if baseline is not None:
+            checks.append("diff")
+        if args.trace:
+            checks.append("trace")
+
+    report = verify_mod.verify_snapshots(
+        after,
+        before=baseline,
+        changeset=changeset_doc,
+        blocks=blocks_doc,
+        suite=suite_doc,
+        capabilities=capabilities,
+        checks=checks,
+        trace=bool(args.trace),
+        directory_raw=directory_raw,
+        meta=meta,
+    )
+    if args.out:
+        report_mod.write_verify_report(report, args.out)
+    if args.format == "md":
+        print(report_mod.render_verify_markdown(report))
+    else:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    return int(report.get("exitCode", EXIT_FAIL))
+
+
+def _cmd_golden(args: argparse.Namespace) -> int:
+    report = golden.run_golden(args.project, exe=args.exe, blocks_path=args.blocks)
+    if args.out:
+        paths = report_mod.write_golden_report(report, args.out)
+        report["outDir"] = str(Path(args.out).expanduser())
+        report["reports"] = {k: Path(v).name for k, v in paths.items()}
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return EXIT_OK if report.get("ok") else EXIT_FAIL
+
+
+def _cmd_matrix(args: argparse.Namespace) -> int:
+    try:
+        report = matrix_mod.run_matrix(
+            args.cases,
+            args.providers,
+            out_dir=args.out,
+            record=bool(args.record),
+            exe=args.exe,
+            min_providers=args.min_providers,
+            require_baseline=bool(args.require_baseline),
+            only_cases=args.case_filter,
+            only_providers=args.provider_filter,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return EXIT_OK if report.get("ok") else EXIT_FAIL
+
+
 def _cmd_stub(args: argparse.Namespace) -> int:
     payload = {
         "ok": False,
         "error": {
             "code": E_NOT_IMPLEMENTED,
-            "message": f"'{args.command}' is not implemented yet (M1 skeleton)",
+            "message": f"'{args.command}' is not implemented yet",
         },
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -544,6 +673,55 @@ def build_parser() -> argparse.ArgumentParser:
     reg_run.add_argument("--before", help="optional snapshot JSON before the change (for diff_allowlist)")
     reg_run.add_argument("--out", help="write JSON report to this path")
     reg_run.set_defaults(func=_cmd_regression_run)
+
+    verify = sub.add_parser(
+        "verify",
+        help="assertions + global rules + regression + protected objects + four-layer diff + trace (G6/G7/G15/G16)",
+    )
+    verify_src = verify.add_mutually_exclusive_group()
+    verify_src.add_argument("--project", help="live local .eprj3 project, read-only (taken as the AFTER state)")
+    verify_src.add_argument("--after", help="after snapshot JSON (alternative to --project)")
+    verify.add_argument("--baseline", "--before", dest="baseline", help="baseline (before) snapshot JSON")
+    verify.add_argument("--changeset", help="changeset/v1 JSON (protected check, blockUpdates, readback/hash/netlist proofs)")
+    verify.add_argument("--blocks", help="blocks.yaml (default: blocks document embedded in the snapshot)")
+    verify.add_argument("--suite", help="tests.yaml regression suite")
+    verify.add_argument("--capabilities", help="capabilities.json from 'eir doctor --out'")
+    verify.add_argument(
+        "--check",
+        action="append",
+        metavar="NAME",
+        help="restrict checks (repeatable/comma-separated): intent, regression, global, protected, diff, trace, all",
+    )
+    verify.add_argument("--trace", action="store_true", help="require readback/hash/netlist proofs (G15)")
+    verify.add_argument("--out", help="output directory for report.json/md/html + junit.xml (+ evidence files)")
+    verify.add_argument("--format", choices=("json", "md"), default="json")
+    verify.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
+    verify.set_defaults(func=_cmd_verify)
+
+    golden_p = sub.add_parser(
+        "golden",
+        help="golden round-trip test: read -> write back unchanged -> semantic_hash unchanged (G22)",
+    )
+    golden_p.add_argument("--project", required=True, help="local .eprj3 folder project (use a copy; write-back is in place)")
+    golden_p.add_argument("--blocks", help="optional blocks.yaml (keeps the intent hash comparable)")
+    golden_p.add_argument("--out", help="output directory for golden.json / golden.md")
+    golden_p.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
+    golden_p.set_defaults(func=_cmd_golden)
+
+    matrix_p = sub.add_parser(
+        "matrix",
+        help="multi-provider compatibility matrix: same commit + same cases across providers (M1-M3)",
+    )
+    matrix_p.add_argument("--cases", default="cases", help="cases dir containing matrix.yaml or the manifest file itself")
+    matrix_p.add_argument("--providers", default="providers.yaml", help="providers.yaml (default: providers.yaml)")
+    matrix_p.add_argument("--out", help="output directory for matrix.json/md/html and cell artifacts")
+    matrix_p.add_argument("--record", action="store_true", help="keep per-(case x provider) logs: command/version/duration/exit code")
+    matrix_p.add_argument("--case", action="append", dest="case_filter", help="only run this case id (repeatable)")
+    matrix_p.add_argument("--provider", action="append", dest="provider_filter", help="only run this provider id (repeatable)")
+    matrix_p.add_argument("--min-providers", type=int, default=2, help="providers that must pass all cases for the M1 baseline (default 2)")
+    matrix_p.add_argument("--require-baseline", action="store_true", help="exit non-zero unless >= --min-providers providers pass all cases")
+    matrix_p.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
+    matrix_p.set_defaults(func=_cmd_matrix)
 
     for name, description in _STUB_COMMANDS.items():
         stub = sub.add_parser(name, help=description, description=description)

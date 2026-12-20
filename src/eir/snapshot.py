@@ -209,6 +209,7 @@ def build_snapshot(
     raw_hash_value: str,
     client_version: str | None = None,
     warnings: list[str] | None = None,
+    files: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Assemble ``snapshot/v1`` and the four hashes from raw client reads."""
     pin_labels = _pin_label_map(netlist_components)
@@ -333,6 +334,10 @@ def build_snapshot(
         "components": components,
         "pins": pins,
         "nets": nets,
+        "files": [
+            {"path": str(e["path"]), "size": int(e["size"]), "sha256": str(e["sha256"])}
+            for e in (files or [])
+        ],
         "blocks": blocks,
         "protected": protected,
         "hashes": hashes,
@@ -398,7 +403,8 @@ def take_snapshot(
             f"snapshot read failed: {payload.get('error')}: {payload.get('message', '')}"
         )
     # Raw hash is captured after the session closed, on the final on-disk state.
-    raw_value = raw_hash(index.parent)
+    manifest = file_manifest(index.parent)
+    raw_value = raw_hash_from_manifest(manifest)
     return build_snapshot(
         project_meta=payload.get("project") or {},
         schematic=payload.get("schematic") or {},
@@ -408,4 +414,5 @@ def take_snapshot(
         raw_hash_value=raw_value,
         client_version=client_version,
         warnings=payload.get("warnings") or [],
+        files=manifest,
     )

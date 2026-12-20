@@ -26,3 +26,6 @@ Thumbs.db
 # 模型密钥
 providers.local.yaml
 .env
+
+# 本地探针与真实运行产物（不提交）
+.eir_tmp/

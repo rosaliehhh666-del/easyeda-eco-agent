@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` / `snapshot` / `plan` / `apply` / `intent lint|run|test` / `regression run` / `loop` / `replay` 已实跑**（M1 W1–W3：基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2` r1 `current_limit` 拦截回滚 → r2 提交，轨迹 replay 一致；`external_edit_before` 零写入 `E_BASELINE_DRIFT`、写入期间 `external_edit` → `E_CONCURRENT_MODIFICATION` 不回滚；`baseline.projectId` 改为仅追溯，变更单可跨路径/克隆重放；**99 项单测通过**；`verify/golden/matrix/export` 仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14/15/16/17）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；**157 项单测通过**；仅 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…22）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -152,6 +152,18 @@ eir intent run  --snapshot snap.json --blocks cases/_baseline/blocks.yaml
 eir intent test --suite cases/intent/ --format md
 eir regression run --suite cases/_baseline/tests.yaml --after snap.json
 
+# 校验与报告（G6/G7/G15/G16）：--after 用快照文件离线校验；--project 对本地工程做只读快照
+eir verify --after snap.json --blocks cases/_baseline/blocks.yaml --suite cases/_baseline/tests.yaml
+eir verify --project <copy> --baseline before.json --changeset changeset.json \
+           --blocks cases/_baseline/blocks.yaml --suite cases/_baseline/tests.yaml \
+           --trace --out verify-out/   # 产出 report.json/md/html + junit.xml + readback/hashes/netlist.diff
+
+# golden 回环（G22：读 → 原样写回 → 重读，semantic_hash 不变；请对临时副本运行）
+eir golden --project <copy> --out golden-out/
+
+# 多 provider 兼容性矩阵（M1–M3：同一 commit + 同一案例集；--record 落盘逐格日志）
+eir matrix --cases cases/ --providers providers.yaml --record --out matrix-out/ --min-providers 1
+
 # 验收表自检（占位，待实现）
 python -m eir.selftest --project <copy> --all
 ```
@@ -240,7 +252,10 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] `eir intent test --suite cases/intent`：6 类断言 × 正/反例共 12 条夹具，12/12 PASS
 - [x] `cases/t1-indicator/`：`request.md` + `run.py`/`run.sh`（临时副本 T1 loop + 同路径重置 replay）
 - [x] 并发人工修改检测：写前 raw 漂移零写入；写入期间意外文件变化中止且不覆盖人工改动、保留备份
-- [ ] `verify` / `golden` / `matrix` / `export`（仍为 `E_NOT_IMPLEMENTED` 占位，M2–M4）
+- [x] `eir verify` + `report.py`：六段检查（intent / regression / global / protected / diff / trace）、三态与 `critical SKIP → BLOCKED`、降级清单（静默降级 0）、四层差异、三证（`readback.json` / `hashes.json` / `netlist.diff.json`）、`report.json/md/html` + `junit.xml`；真实客户端实跑六段全 PASS（`docs/07` API-20）
+- [x] `eir golden`（G22）：真实客户端回环 16/16 器件原样写回，`semantic_hash`/`intent`/`protected` 不变、`raw_hash` 变化仅 `P1.esch2`；写回不完整或语义变化时自动按备份恢复并记 FAIL（`docs/07` API-21）
+- [x] `eir matrix`（M1–M3 机制）：provider 抽象（`builtin-template` 离线参考实现 + `command` 外部 LLM 适配器契约）、逐格隔离副本、`expect` 判定、`--record` 逐格日志（命令 / 模型版本 / 耗时 / 退出码）、`matrix.json/md/html`；`cases/matrix.yaml`（T1-indicator）+ `providers.yaml`（当前仅离线参考实现；真实多模型单元格留待 M4）（`docs/07` API-22）
+- [ ] `export` / `selftest`（仍为 `E_NOT_IMPLEMENTED` 占位）
 - [ ] T2/T3、N1 脚本化、E1–E7/F1–F6 全量脚本、selftest（M2）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
 - [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
@@ -248,7 +263,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] `cases/_baseline/tests.yaml`：`RG-LDO` / `RG-PROTECT` / `RG-INDICATOR` / `RG-TESTPOINT`；`intent lint` 0 error/0 warning、`intent run` 8/8 PASS、`regression run` 4/4 PASS、N1 去 C2 反例 `RG-LDO` FAIL（`docs/07` API-17）
 - [x] T1 闭环 + I1–I6 断言套件样本 + 基础故障注入（读回/落盘/回滚/外部修改；M1–M2 提前）
 - [ ] 其余故障注入 F3（网表运行中失败）/F4 后置已覆盖/F6 越权闭环脚本、T2/T3（M2）
-- [ ] 多模型矩阵（≥2 家底线，冲 3 家；M4）
+- [ ] 多模型矩阵真实模型单元格（≥2 家底线，冲 3 家；机制已就绪，M4 接入 API 后运行）
 - [ ] 演示视频（M4）
 - [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）
 

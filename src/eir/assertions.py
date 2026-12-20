@@ -410,16 +410,17 @@ def evaluate_blocks(
                 capabilities=capabilities,
                 before=before,
             )
-            results.append(
-                {
-                    "block": block_id,
-                    "require": req.get("id"),
-                    "state": res["state"],
-                    "type": res.get("type"),
-                    "assertion": req.get("assert"),
-                    "evidence": res.get("evidence"),
-                }
-            )
+            entry = {
+                "block": block_id,
+                "require": req.get("id"),
+                "state": res["state"],
+                "type": res.get("type"),
+                "assertion": req.get("assert"),
+                "evidence": res.get("evidence"),
+            }
+            if res.get("capability"):
+                entry["capability"] = res["capability"]
+            results.append(entry)
     counts = {
         "total": len(results),
         "pass": sum(1 for r in results if r["state"] == PASS),
