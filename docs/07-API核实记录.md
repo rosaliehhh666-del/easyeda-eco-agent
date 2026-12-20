@@ -243,3 +243,41 @@
   - 官方仓库 `easyeda/easyeda-eprj3-format`（MIT）：文件夹结构为 `<Project>/<Project>.eprj3`（索引）+ `sch/<schematic>/<sheet>.esch2` + `<schematic>.ecfg` + `.evar` + `pcb/<pcb>.epcb2`；
   - `easyeda/easyeda-format-skill`（MIT，skill_zh-cn / skill_en）提供类型文档、JSON Schema 与 `validate-source.js`；本机另有 `lceda-pro format validate --file <f>`。
 - **未测**：ONLINE 模式下 `open --path <已有 .eprj3 文件夹>` 是否能打开/同步（下一步实测项）。
+
+---
+
+## API-10 · 空 `.eprj3` 本地文件夹工程：生成、打开、读网表、哈希稳定（2026-12-20 实测）
+
+**① 生成（不是 CLI 参数，是官方 skill）**
+
+- 克隆官方 `easyeda/easyeda-eprj3-skill`（MIT，v2.2.13）到临时目录，用其 `scripts/init.js`（Node 22）：
+  `node scripts/init.js --dir <dir> --name DeltaProbe` → 生成 5 个文件：
+  - `DeltaProbe.eprj3`（1703 B，JSON 工程索引：name / owner_uuid / profile.boards/schematics/sheets / format:"folder" 等）
+  - `sch/Schematic1/P1.esch2`（67 276 B，82 条记录：嵌入 SYMBOL + DEVICE + SCH_PAGE，含 A4 图框）
+  - `sch/Schematic1/Schematic1.ecfg`（306 B）、`Schematic1.evar`（0 B）
+  - `pcb/PCB1.epcb2`（30 814 B，155 条记录，含 4000×3000 mil 板框）
+- 对照：`lceda-pro` CLI 本身无新建工程参数（API-9）；官方还有一个 `easyeda/easyeda-eprj3-format`（仅格式说明）与 `easyeda/easyeda-format-skill`（格式校验/类型，无工程模板）。
+
+**② 打开（ONLINE 模式下也能打开本地文件夹工程）**
+
+`lceda-pro open --path <...>/DeltaProbe/DeltaProbe.eprj3 --headless true` → `{ok:true, sessionId, path, headless:true}`，约 2.9 s。
+- 刚 open 完立刻读 `dmt_Board.getAllBoardsInfo()` 为空（工程树未就绪）；**`await eda.dmt_Project.waitForReady()` 返回 `true`、`getReadyState()` = `ready` 后**：
+  - Board1 `f6f44b78d8c3b1da`；Schematic1 `2013aea2e374bac2`（页 `P1` `d1220a4c19e21678`）；PCB1 `54bb80ec4708b546`。
+- `dmt_EditorControl.openDocument('d1220a4c19e21678')` → `waitForDocumentReady` 为 true；`waitForAllDocsConsistent` + 约 1.2 s 后：
+  - `sch_Netlist.getNetlist('Protel2')` = 20 字符（仅 `PROTEL NETLIST 2.0\r\n`）；
+  - `sch_Netlist.getNetlist('JLCEDA')` 解析后 `components` 数 = 0。
+- `session close --session <id> --destroy true` 正常关闭，无残留会话。
+
+**③ 打开对文件的改写与哈希稳定性**
+
+- 首次打开后 `Schematic1.ecfg` 被客户端改写（306 B → 304 B，mtime 更新）；其余 4 个文件字节不变。
+- 再次 `open → 等待 4 s → close` 后，5 个文件的 `(size, sha256)` **全部不变**（一致）。
+- 结论：`raw_hash` 基线应在**首次打开并关闭之后**采集；重复 open/close 不改变文件。
+
+**④ `format validate` 对生成骨架的告警（暂未修，属模板/新版 schema 差异）**
+
+- `P1.esch2`：`ok=false`，1 error（`REF_DANGLING`：`OBJ.content` 引用的图片 BLOB 不存在）+ 1 warning（SCH_PAGE 文档段缺少 CANVAS）+ 1 info（META.schematic 跨文档引用不可校验）。
+- `PCB1.epcb2`：`ok=false`，5 error `SCHEMA_REQUIRED`（`preferenceConfig` ×1、`display` ×4）+ 1 info。
+- 客户端仍可正常打开并读文档树/网表；**基线板生成前需要决定：修模板补齐字段，或直接用客户端另存后的文件作为基线**。
+
+**⑤ 仍未测**：写入（add component/wire）后本地文件夹能否落盘、`getPersistState` / `waitForPersistReady` 在本地文件夹工程的行为、是否必须 `save()`、写入期间目录是否出现临时文件（`raw_hash` 排除规则）、以及 `replace`/回滚在该工程上的实际表现。
