@@ -389,3 +389,43 @@
 - 单次耗时约 4 s（headless open → 轮询树 → 激活 P1 → 等一致 → 取网表 → 逐器件 get → close）。
 - 结果：`components=1`（R1，`uniqueId=gge1`，`device=bab4aa4031552ccc`，`symbol=e2236abea43481c2`，`footprint=2815013b9ea7f46a`，`manufacturerPart=0603WAF1002T5E`），`pins=2`（`R1.1→NET_A`、`R1.2→NET_B`），`nets=2`（identity = `sha256(sorted(endpoints))`）。
 - **连续两次运行：四哈希全部相同**（raw `4d1343db…`、semantic `8340c14c…`、intent `538d4bf3…`、protected `4f53cda1…`），除 `provenance.capturedAt` 外快照主体逐字段一致。
+
+---
+
+## API-14 · 正式基线工程落地与模板告警修复（`cases/_baseline/board/`，2026-12-20）
+
+**① 生成**
+
+官方 `easyeda/easyeda-eprj3-skill` v2.2.13 的 `scripts/init.js`：
+`node scripts/init.js --dir D:/dpj/easyeda-eco-agent/cases/_baseline/board --name board` → 5 个文件（`board.eprj3`、`sch/Schematic1/P1.esch2`、`Schematic1.ecfg`、`Schematic1.evar`、`pcb/PCB1.epcb2`）。
+UUID：Board1 `c69f5b4abbdfd6d4`、Schematic1 `094c7949429c52df`、P1 `a21a8c5e6aa4d248`、PCB1 `94cfdfeaa814cb10`。
+
+**② 模板在 4.1.128 校验下的 6 error + 1 warning 与修复（只改模板缺陷，不动电路语义）**
+
+| # | 文件 / 记录 | 告警 | 修复 |
+|---|---|---|---|
+| 1 | `P1.esch2` · SYMBOL 段内 `OBJ` id `e727`（A4 图框 Logo，`content: blob:56eab…`） | error `REF_DANGLING`（BLOB 不存在） | 删除该 OBJ 行。官方 `scripts/tools/extract-example.js` 对同一行也是直接丢弃；图框其余内容保留，仅少 Logo 图 |
+| 2 | `P1.esch2` · SCH_PAGE 文档段 | warning `COMPANION_MISSING`（缺 `CANVAS`） | 在该段 `DOCHEAD` 后插入一行 CANVAS（见下方代码块） |
+| 3 | `PCB1.epcb2` · `PREFERENCE` | error `SCHEMA_REQUIRED` 缺 `preferenceConfig` | 载荷补 `"preferenceConfig":"user"`（取格式技能 PCB 示例的合法取值） |
+| 4–7 | `PCB1.epcb2` · `PRIMITIVE`（`["PRIMITIVE","DRC",0]`、`PROHIBITEDREGION`、`BOARDSHAPE`、`PARTITION`，层 0） | error `SCHEMA_REQUIRED` 缺 `display`（4 条） | 各补 `"display":true`，保留原 `color` |
+
+第 2 项插入的行（与同文件 SYMBOL 段 CANVAS 写法一致）：
+
+```
+{"type":"CANVAS","ticket":1,"id":"CANVAS"}||{"originX":0,"originY":0,"yAxisDirection":"up"}|
+```
+
+修复后 `format validate`：
+- `P1.esch2` → `ok=true`，`error 0 / warning 0 / info 1`（info 为 `REF_UNVERIFIABLE`：`META.schematic` 指向工程内另一文档，单文件校验固有）。
+- `PCB1.epcb2` → `ok=true`，`error 0 / warning 0 / info 1`（`META.board` 跨文档同理）。
+- `board.eprj3` 是 folder 清单 JSON（不是记录流），`format validate --file` 报 `UNSUPPORTED_FORMAT` 属预期，不适用单文件校验。
+
+**③ 客户端打开与工具验证（headless，会话已关闭）**
+
+- `open --path …/cases/_baseline/board/board.eprj3 --headless true` 成功；`waitForReady` + 轮询后读到 Board1 / `Schematic1:P1: a21a8c5e6aa4d248` / PCB1；P1 `openDocument` + `waitForDocumentReady=true`。
+- 网表：`getNetlist('JLCEDA')` v2.0.0 `components=0`；`getNetlist('Protel2')` 20 字符（仅头）。`getPersistState` → `{isFolder:true,pendingDocs:[],pendingManifest:false}`。
+- **打开+关闭前后 5 文件 `(size, sha256)` 逐字节不变**（本次连 `ecfg` 也未改写，与 API-10 首次生成的探针不同）。
+- `python -m eir doctor --project cases/_baseline/board` → exit 0（4.1.128、connected=true、HALF_OFFLINE、local-folder）。
+- `python -m eir snapshot --project cases/_baseline/board` → exit 0，`components=0 / pins=0 / nets=0`；四哈希：raw `sha256:1873faee…`、semantic `sha256:9efd1fb5…`、intent `sha256:74234e98…`（空 blocks）、protected `sha256:4f53cda1…`；运行后仓库文件哈希不变（只读）。
+
+**④ 现状**：`cases/_baseline/board/` 为**干净的空模板工程**（电路尚未填充，`blocks.yaml` / `tests.yaml` 未建）。按 `docs/04` §0 填充电路（POWER_INPUT / LDO_RAIL / POWER_INDICATOR / BUZZER_DRIVER + TP1–TP3）是下一步。
