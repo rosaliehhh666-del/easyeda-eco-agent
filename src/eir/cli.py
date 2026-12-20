@@ -1,6 +1,6 @@
 """``eir`` command line entry point.
 
-Implemented: ``doctor``, ``snapshot``, ``intent lint|run``, ``regression run``.
+Implemented: ``doctor``, ``snapshot``, ``apply``, ``intent lint|run``, ``regression run``.
 Every other command from ``docs/02-验收表.md`` is registered as an explicit
 ``E_NOT_IMPLEMENTED`` stub so callers get a machine-readable answer.
 """
@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, assertions, regression, snapshot
+from . import __version__, assertions, executor, regression, snapshot
 from . import blocks as blocks_mod
 from .adapter import (
     MIN_CLIENT_VERSION,
@@ -38,7 +38,6 @@ from .errors import (
 
 _STUB_COMMANDS: dict[str, str] = {
     "plan": "produce a changeset/v1 from a request (docs/03 §3)",
-    "apply": "transactional apply + readback/hash/netlist proofs (docs/03 §8)",
     "verify": "assertions + global rules + regression + diff (docs/03 §4)",
     "loop": "bounded convergence controller (docs/03 §6)",
     "replay": "replay a recorded trajectory without a model",
@@ -272,6 +271,43 @@ def _cmd_regression_run(args: argparse.Namespace) -> int:
     return _state_exit_code(report["state"])
 
 
+def _load_json_file(path: str, what: str) -> dict:
+    file_path = Path(path).expanduser()
+    if not file_path.is_file():
+        raise EirError(E_INVALID_INPUT, f"{what} file not found: {file_path}", exit_code=EXIT_INVALID_INPUT)
+    try:
+        data = json.loads(file_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise EirError(E_INVALID_INPUT, f"invalid {what} JSON: {exc}", exit_code=EXIT_INVALID_INPUT) from exc
+    if not isinstance(data, dict):
+        raise EirError(E_INVALID_INPUT, f"{what} JSON must be an object", exit_code=EXIT_INVALID_INPUT)
+    return data
+
+
+def _cmd_apply(args: argparse.Namespace) -> int:
+    changeset = _load_json_file(args.changeset, "changeset")
+    try:
+        report = executor.apply_transaction(
+            args.project,
+            changeset,
+            exe=args.exe,
+            blocks_path=args.blocks,
+            suite_path=args.suite,
+            backup_root=args.backup_root,
+            capabilities=_load_json_file(args.capabilities, "capabilities")
+            if getattr(args, "capabilities", None)
+            else None,
+            inject=args.inject,
+        )
+    except EirError as exc:
+        _write_json_out(args.out, exc.to_dict())
+        raise
+    payload = {"ok": True, **report}
+    _write_json_out(args.out, payload)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
 def _cmd_stub(args: argparse.Namespace) -> int:
     payload = {
         "ok": False,
@@ -306,6 +342,18 @@ def build_parser() -> argparse.ArgumentParser:
     snap.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
     snap.add_argument("--out", help="write snapshot JSON to this path")
     snap.set_defaults(func=_cmd_snapshot)
+
+    apply = sub.add_parser("apply", help="transactional apply + readback/hash/netlist proofs (docs/03 §8)")
+    apply.add_argument("--project", required=True, help="local .eprj3 folder project (dir or index file)")
+    apply.add_argument("--changeset", required=True, help="changeset/v1 JSON file")
+    apply.add_argument("--blocks", help="blocks.yaml (blocks/v1) for snapshot/intent postconditions")
+    apply.add_argument("--suite", help="tests.yaml (regression/v1) for regression postconditions")
+    apply.add_argument("--capabilities", help="optional capabilities.json for capability preconditions")
+    apply.add_argument("--backup-root", help="base directory for backups (default: <project_parent>/.eir/backups)")
+    apply.add_argument("--inject", help="fault injection: readback_mismatch|persist_timeout|rollback_fail|netlist_export_fail")
+    apply.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
+    apply.add_argument("--out", help="write transaction JSON report to this path")
+    apply.set_defaults(func=_cmd_apply)
 
     intent = sub.add_parser("intent", help="blocks/v1 lint and assertion evaluation")
     intent_sub = intent.add_subparsers(dest="intent_command", metavar="<lint|run>")

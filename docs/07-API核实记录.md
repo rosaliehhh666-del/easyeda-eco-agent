@@ -560,3 +560,39 @@ python -m eir snapshot --project cases/_baseline/board --blocks cases/_baseline/
 - `eir regression run --suite <tests.yaml> --after <snap.json> [--before <snap.json>] [--out]` → 0 PASS / 1 FAIL / 2 SKIP
 
 **⑥ 尚未实现（保持占位）**：`eir intent test --suite cases/intent/`（I1–I6 正反例夹具与 G9）、`plan/apply/verify/loop/replay/golden/matrix/export`。
+
+---
+
+## API-18 · `changeset/v1` 与事务执行器 `executor` 实测（2026-12-20）
+
+**① 实现落点**
+
+- `src/eir/changeset.py`：`validate`（schema、7 种 op、pre/postconditions、protectedObjects、blockUpdates、allowlist）；`check_preconditions`（基线四哈希 + projectId → `E_BASELINE_DRIFT`；components_absent/present；capability；新增器件必须归块 → `E_ORPHAN_COMPONENT`；未知块 → `E_BLOCK_UNKNOWN`）；`apply_block_updates`（变更单的临时块声明更新，供 `intent_pass` 使用）；`protected_state` / `protected_hash`（footprint / net(anchor) / no_connect / board_outline）。
+- `src/eir/executor.py`：`backup_project` / `restore_project`（源文件清单 + sha256 + 逐字节恢复，备份目录在工程外）；`apply_transaction`（基线快照 → 前置条件 → 备份 → 逐条写入 + 读回 → 落盘等待 → 后置快照 → postconditions → 提交清理/失败回滚）；`SUPPORTED_INJECTIONS = readback_mismatch | persist_timeout | rollback_fail | netlist_export_fail`。
+- `src/eir/cli.py`：`eir apply --project <dir> --changeset <json> [--blocks <yaml>] [--suite <yaml>] [--capabilities <json>] [--backup-root <dir>] [--inject <kind>] [--out <json>]`；`changeset` 校验错误退出码 3，运行期/postcondition 失败回滚后退出码 1，回滚失败退出码 4。
+- 单测：`tests/test_changeset.py`（17 项）+ `tests/test_executor.py`（11 项）；全仓 **78 项通过**。
+
+**② 真实客户端实测（均在仓库外副本，基线仓库未改动）**
+
+| 场景 | 结果 |
+|---|---|
+| **T1-R2 完整 apply**（加 R10+LED2，串联 3V3→R10→LED2→GND，`blockUpdates` 归入 `POWER_INDICATOR`，`protectedObjects` footprint J1，5 条 postconditions） | exit 0，`state=COMMITTED`；6 op 全成功：R10 pid `93bdb881c41cee59`、LED2 pid `20902b1eba2bedbd`，4 条导线读回网表通过；`components 16→18`、`pins 36→40`、`nets 8→9`；`bom_delta/intent_pass/regression_pass/protected_unchanged/diff_allowlist` 全 PASS；备份已清理。raw `41f0bc10…→bfa49af4…`，semantic `dac0d946…→1b441dcb…`，intent/protected 不变。 |
+| **幂等重放（同 ops 对新基线）** | exit 0；6 个 op 全 `noop`；`bom_delta add0`、`diff_allowlist allow=[]` PASS；raw/semantic 前后完全相同（`bfa49af4…` / `1b441dcb…`）。 |
+| **运行期失败回滚（E3/F1 基础）** | 变更单 op1 `ensure_component R10` 成功、op2 `set_property R99` 失败 → exit 1，`E_COMPONENT_NOT_FOUND`，`terminal=rolled_back`、`rolledBack=true`、`restoredRawHash == 基线 raw`（`41f0bc10…`），备份目录保留。 |
+| **基线漂移（E5 实测）** | 外部给副本 `.ecfg` 追加 1 字节后应用旧变更单 → exit 3，`E_BASELINE_DRIFT`（`mismatched.raw` 给出 expected/actual），零写入、未创建备份、人工改动仍在。 |
+| **`--inject readback_mismatch`** | op1 写入后注入读回不一致 → exit 1，`E_READBACK_MISMATCH`、`rolled_back=true`、raw 恢复基线。 |
+| **`--inject rollback_fail`** | op1 写入、op2 失败且跳过恢复 → exit 4，`E_ROLLBACK_FAILED`、`terminal=rollback_failed`、备份目录保留（用于 E7/F5）。 |
+| **`--inject persist_timeout`** | 跳过落盘等待但继续后置快照 + 目录 raw 校验 → exit 0；`degraded=[{capability: persist.barrier, state: degraded, …}]`，`raw_hash.directoryMatchesSnapshot=true`，后置条件空列表视为 PASS。 |
+| **`replace_component` + `ensure_net_label`** | R1 `0603WAF1001T5E(1k)→0603WAF1002T5E(10k)` 成功：`primitiveId=08aa964c12505e41` 不变、device/MPN/Value 变化、原连线保留（R1.1 仍在 LED_A、R1.2 仍在 3V3）；`ensure_net_label TEST_LBL` 返回 pid `44d200acfd6035a4`，两 op COMMITTED。 |
+| **`disconnect_pin`** | `LED2.2` 原接 GND：`removePinWires` 删除 1 段线，返回 `removedWires=1`，重读网表该脚 net 为空；exit 0。 |
+
+**③ 实测中发现并处理的时序/协议细节**
+
+1. **本地工程 `projectId` 随路径变化**：同一份文件复制到另一目录后 projectId 不同（`69541f8e…` → `f358cec0…`），即使 raw hash 完全相同；因此变更单的 `baseline.projectId` 绑定工程路径，复制工程后应用旧变更单会得到 `E_BASELINE_DRIFT`（这是预期拦截；为新副本生成变更单需重新 `eir snapshot`）。
+2. **关闭会话后立即重开偶发 `E_TREE_NOT_READY`**：写事务关闭 headless 会话后马上 `snapshot` 可能拿到空工程树。处理：`snapshot.take_snapshot` 对 `E_TREE_NOT_READY` 最多重试 3 次（间隔 2 s）；executor 打开会话/准备也最多重试 3 次（间隔 2 s），关闭后等待 1 s。重试后连续成功。
+3. **`blockUpdates` 作用域**：`intent_pass` 对 `apply_block_updates(before.blocks, blockUpdates)` 的结果求值（例如 T1 将 LED2/R10 临时并入 `POWER_INDICATOR`），因此新器件会进入断言作用域；`snapshot.hashes.intent` 仍对应磁盘 `blocks.yaml`（变更单不写该文件）。
+4. **空 `postconditions`**：按空真处理为 PASS（无声明则不做提交门槛），而不是 SKIP。
+5. **`protectedObjects` 与基线 protected 哈希**：`baseline` 四哈希直接取裸快照四哈希（其中 protected 为空选集哈希）；`protected_unchanged` 在 before/after 上按 `protectedObjects` 选集重算状态并比对。仅声明 `board_outline` 时降级为 SKIP 并写入 `degraded`（PCB 源数据 alpha）。
+6. **`ensure_net_label` 局限（V1 如实声明）**：客户端 `SCH_SourcePrimitiveAttribute` 只有 `addNetLabel/updateNetLabel/removeNetLabel`，无 list/get，无法判断同位置是否已存在同名标签；V1 仅调用 `addNetLabel` 并校验返回值中的 net，因此不是严格幂等的 ensure（对已修改基线重复应用会再次添加标签）；主要路径（T1/T2）通过 `ensure_connection` 的 `wire.net` 命名网络，不依赖该 op。
+
+**④ 未覆盖/仍待做**：`--inject netlist_export_fail` 代码路径为写前能力门（尚无真实故障注入实测）；`external_edit`（运行中人工修改）尚未实现为注入项；`plan/verify/loop/replay/golden/matrix/export` 仍为占位；未关闭编辑器会话时的恢复行为未测（设计上要求先关会话）。

@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -362,10 +363,36 @@ def take_snapshot(
         client_version = format_version(parse_version(cli.version()))
     except AdapterError:
         client_version = None
-    with cli.session(index) as session_id:
-        payload = cli.invoke(session_id, _READ_JS, timeout_ms=120_000)
+    payload: Any = None
+    last_error: AdapterError | None = None
+    for attempt in range(3):
+        try:
+            with cli.session(index) as session_id:
+                payload = cli.invoke(session_id, _READ_JS, timeout_ms=120_000)
+        except AdapterError as exc:
+            last_error = exc
+            payload = None
+            if attempt < 2:
+                time.sleep(2.0)
+                continue
+            raise
+        if not isinstance(payload, dict):
+            last_error = AdapterError(
+                f"snapshot read returned unexpected payload: {type(payload).__name__}"
+            )
+            if attempt < 2:
+                time.sleep(2.0)
+                continue
+            raise last_error
+        if payload.get("error") == "E_TREE_NOT_READY" and attempt < 2:
+            last_error = AdapterError(
+                f"snapshot read failed: {payload.get('error')}: {payload.get('message', '')}"
+            )
+            time.sleep(2.0)
+            continue
+        break
     if not isinstance(payload, dict):
-        raise AdapterError(f"snapshot read returned unexpected payload: {type(payload).__name__}")
+        raise last_error or AdapterError("snapshot read returned no payload")
     if payload.get("error"):
         raise AdapterError(
             f"snapshot read failed: {payload.get('error')}: {payload.get('message', '')}"

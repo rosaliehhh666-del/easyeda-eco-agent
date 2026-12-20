@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` / `snapshot` / `intent lint|run` / `regression run` 已实跑**（M1 W1–W2：快照四哈希两次一致，基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、去 C2 反例 RG-LDO FAIL，50 项单测通过；`plan/apply/verify/loop` 等仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14/15/16/17）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` / `snapshot` / `apply` / `intent lint|run` / `regression run` 已实跑**（M1 W1–W2：快照四哈希两次一致；基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、去 C2 反例 RG-LDO FAIL；`apply` 在副本完成 6-op 事务提交、no-op 重放、失败回滚、漂移拦截、故障注入与 `replace`/`ensure_net_label`/`disconnect_pin`，**78 项单测通过**；`plan/verify/loop/replay/golden/matrix/export` 仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14/15/16/17）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -143,7 +143,11 @@ eir loop --project cases/_baseline/board \
 # 逐轮复现收敛轨迹（无需模型与 API Key）
 eir replay --trajectory cases/t1-indicator/out/trajectory.json
 
-# 已可运行：意图断言（blocks/v1 对快照）与硬件回归套件（regression/v1）
+# 已可运行：只读快照、事务应用、意图断言与硬件回归
+eir snapshot --project cases/_baseline/board --blocks cases/_baseline/blocks.yaml --out snap.json
+eir apply --project cases/_baseline/board --changeset changeset.json \
+          --blocks cases/_baseline/blocks.yaml --suite cases/_baseline/tests.yaml \
+          --out transaction.json
 eir intent lint --snapshot snap.json --blocks cases/_baseline/blocks.yaml
 eir intent run  --snapshot snap.json --blocks cases/_baseline/blocks.yaml
 eir regression run --suite cases/_baseline/tests.yaml --after snap.json
@@ -233,7 +237,9 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] `src/eir/` 骨架（M1 W1）：`pyproject.toml` + CLI 入口 + adapter + 模块占位
 - [x] `eir snapshot`：读器件/引脚/网络、四哈希（raw / semantic / intent / protected）、端点集合网络身份；两次运行四哈希一致
 - [x] 断言/回归引擎：`graph`（kind/pin_role/路径）、`blocks.lint_blocks`、6 类断言 + `all`/`any`、`diff_allowlist`、`regression`；50 项单测通过（`tests/test_assertions.py` 24 项）
-- [ ] `eir plan` / `apply` / `verify` / `loop` 等（M1–M3）
+- [x] `changeset/v1` 校验 + 前置条件 + `blockUpdates` + `protected_state`：`src/eir/changeset.py`
+- [x] 事务执行器 `src/eir/executor.py` + `eir apply`：备份/恢复逐字节一致、逐条写入读回、落盘等待、后置条件复验、失败回滚、`readback_mismatch`/`persist_timeout`/`rollback_fail` 注入；真实副本 6-op T1-R2 COMMITTED、no-op 重放哈希不变、运行期失败回滚、`E_BASELINE_DRIFT` 零写入（`docs/07` API-18）；全仓 78 项单测通过
+- [ ] `eir plan` / `verify` / `loop` / `replay` / `golden` / `matrix` / `export`（仍为 `E_NOT_IMPLEMENTED` 占位，M1–M3）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
 - [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
 - [x] `cases/_baseline/blocks.yaml`：4 个功能块 / 8 个 require（`path_matches`、`no_bypass_path`、`nets_not_equivalent`、`all`）；`eir snapshot --blocks` 两次一致，intent `sha256:42593038…`（`docs/07` API-16）
