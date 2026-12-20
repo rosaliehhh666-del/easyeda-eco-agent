@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 已完成（555 练习链 + 本地文件夹 `.eprj3` 工程：生成、headless 打开、写入 R1 落盘、重开仍在，`docs/07` API-10/11）；**`src/eir/` 代码尚未开始**（M1 于 12/23 开工）。下文命令与预期结果是目标态，不是已运行结果；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`src/eir/` 代码尚未开始**（M1 于 12/23 开工）。下文命令与预期结果是目标态，不是已运行结果；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -135,7 +135,7 @@ eir doctor --out capabilities.json   # 校验客户端版本、桥接状态、�
 
 ```bash
 # 闭环：一句话进去，自己循环到通过
-eir loop --project cases/_baseline/board.eprj3 \
+eir loop --project cases/_baseline/board \
          --blocks cases/_baseline/blocks.yaml \
          --request "$(cat cases/t1-indicator/request.md)" \
          --max-iters 5 --out cases/t1-indicator/out
@@ -147,7 +147,7 @@ eir replay --trajectory cases/t1-indicator/out/trajectory.json
 eir intent test --suite cases/intent/ --format md
 
 # 验收表自检
-python -m eir.selftest --project cases/_baseline/board.eprj3 --all
+python -m eir.selftest --project cases/_baseline/board --all
 ```
 
 退出码：`0=PASS`　`1=FAIL`　`2=BLOCKED`　`3=INVALID_INPUT`　`4=ROLLBACK_FAILED`（回滚失败为独立终态）。
@@ -188,6 +188,23 @@ G   golden（可选）       PASS  semantic_hash unchanged
 - 仿真与 SI/PI（官方已有 `eext-simulation-with-ngspice`）
 - 在线云工程改版（V1 仅支持本地文件夹 `.eprj3`）
 
+## 仓库结构（提交范围与存储约定）
+
+```
+easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/easyeda-eco-agent）
+├── README.md · SKILL.md · pyproject.toml
+├── docs/                          # 00–09 设计与 API 核实记录
+├── src/eir/                       # CLI 与引擎（M1 12/23 起）
+├── cases/                         # 可运行夹具（随仓库提交）
+│   ├── _baseline/                 # board/（.eprj3 文件夹工程）+ blocks.yaml + tests.yaml
+│   ├── intent/ · t1-indicator/ · fault/ · e1-…e7-…
+└── scripts/
+```
+
+- **只有本仓库是参赛交付物**；客户端里的 555 练习工程是验证素材，不提交。
+- 探针与被丢弃的生成物放在仓库外的 `.eir_tmp/`，不进版本库；正式基线板放在 `cases/_baseline/board/`。
+- `.eprj3` 是**文件夹工程**（`board/board.eprj3` 索引 + `sch/` + `pcb/`），`blocks.yaml` / `tests.yaml` 与工程同级放在 `cases/_baseline/`。
+
 ## 文档
 
 | 文档 | 内容 |
@@ -199,7 +216,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 | [docs/04-测试案例.md](docs/04-测试案例.md) | T1/T2/T3、I1–I6、N1、F1–F6、E1–E7、golden |
 | [docs/05-里程碑.md](docs/05-里程碑.md) | M0–M4 排期、决策门、commit 节奏 |
 | [docs/06-报名立项表填写.md](docs/06-报名立项表填写.md) | 报名资料（已提交，不改） |
-| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…8 实测事实（屏障 BETA、导出走 invoke、云工程 save() 等） |
+| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…12 实测事实（屏障 BETA、导出走 invoke、云工程 save()、本地文件夹工程写入/回滚等） |
 | [docs/08-方案评审与合并.md](docs/08-方案评审与合并.md) | v0.4 合并纪要（采纳与裁剪项） |
 | [docs/09-总览与防跑偏.md](docs/09-总览与防跑偏.md) | 一页看清边界、现状与下一步 |
 
@@ -207,7 +224,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 
 - [x] 方案 v0.4 回填（`docs/00–05`、`README.md`、`SKILL.md` 命名统一为 `eir`）
 - [x] 客户端 4.1.128 升级与 CLI 链路验证（M0，用 555 练习实跑）
-- [x] 本地文件夹 `.eprj3` 工程探测：生成、headless 打开、写入 `add` 落盘、重开持久化、哈希稳定（门 0，`docs/07` API-10/11）
+- [x] 本地文件夹 `.eprj3` 工程探测（门 0）：生成、headless 打开、`add` 落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致（`docs/07` API-10/11/12）
 - [ ] `src/eir/`：adapter / snapshot（四哈希）/ graph / blocks / changeset / assertions / executor / loop / report / matrix / selftest
 - [ ] `cases/_baseline` 基线板 + `blocks.yaml` + `tests.yaml`
 - [ ] T1 收敛 + 断言套件 + 回归反例 + 故障注入（M1–M2）

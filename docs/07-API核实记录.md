@@ -316,3 +316,44 @@
 - 本地文件夹工程：`raw_hash` 稳定（只有真实写入会改变文件）；写入后 `waitForPersistReady` 可作"磁盘就绪等待"，**正确性仍由读回 + 哈希 + 网表三证判定**（屏障是等待，不是证明）。
 - 单次写入路径：`add` → 读回 → `waitForPersistReady` → 盘上校验；`save()` 对本地文件夹工程非必需（但无害）。
 - 待测（进入 M1）：导线写入（`sch_SourcePrimitiveWire.add` + `net`）后网表连通与落盘；`remove`/`replace` 在本地文件夹工程上的行为；按备份清单恢复后的哈希一致性（回滚）；写入期间锁/并发行为。
+
+---
+
+## API-12 · 本地文件夹工程：导线、`replace`、`remove`、备份恢复（门 0 剩余三项，2026-12-20 实测）
+
+全部在 `.eir_tmp/gate0-probes/` 下的三份副本上跑（**临时探针，不进参赛仓库**），均为 headless 会话 + `waitForPersistReady`，结束后无残留会话。
+
+### A. 导线写入（`wire/DeltaProbe`）
+
+- `sch_SourcePrimitiveWire.add({ projectId, schematicName, pageName, line: [[280,200],[260,200]], net: 'NET_A' })` → `ok:true, value:{ primitiveId: '24d061793be00450', net: 'NET_A' }`；
+  同理 R1 引脚 2 `[320,200]→[340,200]`、`net: 'NET_B'` → `primitiveId: '5004e8919e59b49e'`。
+- 写入后 `getPersistState`：`pendingDocs:["d1220a4c19e21678"], pendingManifest:true`；`waitForPersistReady` **915 ms**。
+- 同会话网表（`getNetlist('JLCEDA')`）：`R1: 1->NET_A, 2->NET_B`；Protel2 亦出现 `NET_A`（`R1-1 …`）与另一网络。
+- 磁盘：`P1.esch2` 95 106 → **96 587 B**（+1 481），索引 sha 变化，其余 3 文件不变，仍 5 个文件、无临时文件。
+- 关闭 → 新会话重开 → 读网表仍为 `R1: 1->NET_A, 2->NET_B`。**导线可落盘、可跨会话保留、网表连通正确。**
+
+### B. `replace`（同几何换料号，`edit/DeltaProbe`）
+
+- `sch_SourcePrimitiveComponent.replace({ projectId, schematicName, pageName, primitiveId: '6d473390c27efe8b', libraryUuid: '0819…e87', name: '0603WAF1001T5E' })`
+  → `ok:true, value:{ primitiveId: '6d473390c27efe8b', designator: 'R1' }`。
+- 读回：`Value 10kΩ → 1kΩ`，`Manufacturer Part 0603WAF1002T5E → 0603WAF1001T5E`，**`primitiveId` 不变**，封装 `2815013b9ea7f46a` 与引脚坐标不变；`waitForPersistReady` 1 282 ms。
+- 磁盘 `P1.esch2` 95 106 → 96 751 B（+1 645），索引 sha 变化。关闭重开后 R1 仍 `1kΩ / 0603WAF1001T5E / pid 6d473390c27efe8b`；网表同步为 1kΩ。
+- 结论：**几何兼容时 `replace` 保留 `primitiveId`**（对比 API-6/8：几何不兼容 → `REPLACE_REJECTED` 且零改动）。
+
+### C. `remove`（`edit/DeltaProbe` 重开后）
+
+- `sch_SourcePrimitiveComponent.remove({ projectId, schematicName, pageName, primitiveId: '6d473390c27efe8b', withWires: true })`
+  → `ok:true, value:{ primitiveId: '6d473390c27efe8b', removedWires: 0 }`（该副本 R1 无导线）。
+- 读回 `get({designator:'R1'})` → `PRIMITIVE_NOT_FOUND`「未找到位号对应的器件: R1」；`waitForPersistReady` 383 ms。
+- 网表 `components` 数 = 0；磁盘 `P1.esch2` 96 751 → **70 694 B**，其余 4 文件（含索引）sha 不变；重开后仍无 R1、网表 0。
+
+### D. 备份恢复（回滚基础，`rollback/DeltaProbe`）
+
+- 基线 B（R1 10kΩ，5 文件哈希已存 `.eir_tmp/rollback_before.json`）。
+- 会话内 `add` R2（`0603WAF1001T5E`, x=420,y=200）→ `primitiveId 69750f7da64f21a0`；`waitForPersistReady` 2 513 ms；网表 `["R1:10kΩ","R2:1kΩ"]`。
+- 关闭会话后磁盘：`P1.esch2` 95 106 → 111 953 B，索引 sha 变化；`pcb/ecfg/evar` 不变。
+- **在会话已关闭的前提下**，用备份目录覆盖恢复（`cp -a backup/. project/`）→ 5 文件 `(size, sha256)` 与基线 B **逐字节相等**。
+- 重开新会话：网表 `compCount=1`、`R1:10kΩ`（pid `6d473390c27efe8b`）；`get R2` → `PRIMITIVE_NOT_FOUND`；关闭后 5 文件哈希仍与 B 完全一致。
+- 结论：**本地文件夹项目可用「先关会话 → 按清单覆盖 → 哈希比对」完成逐字节回滚**；恢复后重开验证内容一致。未测：编辑器仍打开（会话未关）时恢复是否会被内存态覆盖、以及并发人工修改的检测（M1 里按"先关会话"策略实现，并在 `03-技术方案` §8 标注）。
+
+**存储约定**：以上探针全部位于工作区根 `.eir_tmp/`（不进仓库、不提交）；正式基线板将在 M1 放入仓库 `cases/_baseline/board/`（文件夹工程，含 `board.eprj3` 索引、`sch/`、`pcb/`），`blocks.yaml` 与 `tests.yaml` 位于 `cases/_baseline/`。
