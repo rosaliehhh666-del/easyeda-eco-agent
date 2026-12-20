@@ -357,3 +357,35 @@
 - 结论：**本地文件夹项目可用「先关会话 → 按清单覆盖 → 哈希比对」完成逐字节回滚**；恢复后重开验证内容一致。未测：编辑器仍打开（会话未关）时恢复是否会被内存态覆盖、以及并发人工修改的检测（M1 里按"先关会话"策略实现，并在 `03-技术方案` §8 标注）。
 
 **存储约定**：以上探针全部位于工作区根 `.eir_tmp/`（不进仓库、不提交）；正式基线板将在 M1 放入仓库 `cases/_baseline/board/`（文件夹工程，含 `board.eprj3` 索引、`sch/`、`pcb/`），`blocks.yaml` 与 `tests.yaml` 位于 `cases/_baseline/`。
+
+---
+
+## API-13 · 快照读取通道：JLCEDA 网表 JSON 结构、Source `get` 字段、枚举方式（2026-12-20 实测，M1 W1）
+
+用于 `src/eir/snapshot.py`（`eir snapshot`）；在 wire 探针工程（R1 + `NET_A/NET_B`）上实测：
+
+**① 器件枚举只能走网表，Source 类没有"列出全部器件"的接口**
+
+- `doc api --class-name SCH_SourcePrimitiveComponent` 方法全集：`add / addCbbSymbolFromFile / addCbbCircuitFromFile / addNetFlag / update / updateAttribute / replace / remove / removeNetFlag / get`（无 getAll）。
+- `SCH_SourcePrimitiveWire`：`add / remove / removePinWires`；`SCH_Netlist`：`getNetlist / setNetlist`。
+- 因此：先 `getNetlist('JLCEDA')` 取 `components` 各键的 `props.Designator` 作为位号清单，再逐位号 `sch_SourcePrimitiveComponent.get({projectId, schematicName, pageName, designator})`。
+
+**② `getNetlist('JLCEDA')` 的 JSON 结构（`version = "2.0.0"`）**
+
+- 顶层键：`version / projectId / components / designRule / differentialPair / netClass / equalLengthNetGroup / differentialPairGroups`。
+- `components` 是对象映射而非数组：键为内部 id（探针里为 `gge1`，与器件的 `Unique ID` 属性一致），值为 `{props, altLibs, pinInfoMap}`。
+- `props` 示例键：`Designator / Value / Device / DeviceName / Symbol / Footprint / FootprintName / Manufacturer Part / Supplier Part / LCSC Part Name / Supplier Footprint / JLCPCB Part Class / Unique ID / Add into BOM / Convert to PCB / ...`。
+- `pinInfoMap` 以引脚号为键：`{"1": {"name":"1","number":"1","net":"NET_A","pinClass":"","pinDifferentialPairClass":"","props":{...}}, ...}`；**引脚→网络标签**从这里取（未连接 `net` 为空串）。
+- 该调用需要原理图页激活 + `waitForAllDocsConsistent` + 约 1.2 s 延时（同 API-7）。
+
+**③ `sch_SourcePrimitiveComponent.get` 返回**
+
+- 键：`primitiveId / designator / x / y / rotation / mirror / subPartName / properties / pins`。
+- `properties` 键（约 30 个）：`LCSC Part Name / Supplier Part / Manufacturer / Manufacturer Part / Supplier Footprint / JLCPCB Part Class / Datasheet / Supplier / Add into BOM / Convert to PCB / Symbol / Designator / Footprint / 3D Model / 3D Model Title / 3D Model Transform / Type / Value / Tolerance / Power(Watts) / Voltage-Supply(Max) / Temperature Coefficient / Operating Temperature / Name / Description / Device / Unique ID / Reuse Block / Group ID / Channel ID`。
+- `pins[]`：`{pinNumber, pinName, x, y, side, ...}`（绝对坐标）。
+
+**④ `eir snapshot` 实跑结果（wire/DeltaProbe）**
+
+- 单次耗时约 4 s（headless open → 轮询树 → 激活 P1 → 等一致 → 取网表 → 逐器件 get → close）。
+- 结果：`components=1`（R1，`uniqueId=gge1`，`device=bab4aa4031552ccc`，`symbol=e2236abea43481c2`，`footprint=2815013b9ea7f46a`，`manufacturerPart=0603WAF1002T5E`），`pins=2`（`R1.1→NET_A`、`R1.2→NET_B`），`nets=2`（identity = `sha256(sorted(endpoints))`）。
+- **连续两次运行：四哈希全部相同**（raw `4d1343db…`、semantic `8340c14c…`、intent `538d4bf3…`、protected `4f53cda1…`），除 `provenance.capturedAt` 外快照主体逐字段一致。

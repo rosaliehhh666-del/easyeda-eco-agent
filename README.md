@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`src/eir/` 骨架已建**（M1 W1：`eir doctor` 实跑通过，其余命令为 `E_NOT_IMPLEMENTED` 占位）。下文命令与预期结果是目标态，不是已运行结果；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` 与 `eir snapshot` 已实跑**（M1 W1：快照四哈希连续两次一致，25 项单测通过；`plan/apply/verify/loop` 等仍为 `E_NOT_IMPLEMENTED` 占位）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -225,8 +225,9 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] 方案 v0.4 回填（`docs/00–05`、`README.md`、`SKILL.md` 命名统一为 `eir`）
 - [x] 客户端 4.1.128 升级与 CLI 链路验证（M0，用 555 练习实跑）
 - [x] 本地文件夹 `.eprj3` 工程探测（门 0）：生成、headless 打开、`add` 落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致（`docs/07` API-10/11/12）
-- [x] `src/eir/` 骨架（M1 W1）：`pyproject.toml` + CLI 入口 + adapter + `eir doctor`（capabilities 雏形）+ 模块占位；14 项单测通过
-- [ ] `eir snapshot`（四哈希 / 器件与网络读取）+ `plan` / `apply` / `verify` / `loop` 等（M1–M3）
+- [x] `src/eir/` 骨架（M1 W1）：`pyproject.toml` + CLI 入口 + adapter + 模块占位
+- [x] `eir snapshot`：读器件/引脚/网络、四哈希（raw / semantic / intent / protected）、端点集合网络身份；wire 探针两次运行四哈希一致，25 项单测通过
+- [ ] `eir plan` / `apply` / `verify` / `loop` 等（M1–M3）
 - [ ] `cases/_baseline` 基线板 + `blocks.yaml` + `tests.yaml`
 - [ ] T1 收敛 + 断言套件 + 回归反例 + 故障注入（M1–M2）
 - [ ] 多模型矩阵（≥2 家底线，冲 3 家；M4）

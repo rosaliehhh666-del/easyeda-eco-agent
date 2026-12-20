@@ -1,6 +1,6 @@
 """``eir`` command line entry point.
 
-Only ``doctor`` is implemented in the M1 skeleton. Every other command from
+Implemented (M1 W1): ``doctor`` and ``snapshot``. Every other command from
 ``docs/02-验收表.md`` is registered as an explicit ``E_NOT_IMPLEMENTED`` stub
 so callers get a machine-readable answer instead of an obscure argparse error.
 """
@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, snapshot
 from .adapter import (
     MIN_CLIENT_VERSION,
     AdapterError,
@@ -23,15 +23,19 @@ from .adapter import (
 )
 from .errors import (
     E_ADAPTER_UNAVAILABLE,
+    E_INVALID_INPUT,
     E_NOT_IMPLEMENTED,
+    E_PROJECT_NOT_FOUND,
+    E_SNAPSHOT_FAILED,
+    E_UNSUPPORTED_PROJECT_MODE,
     EXIT_BLOCKED,
     EXIT_FAIL,
+    EXIT_INVALID_INPUT,
     EXIT_OK,
     EirError,
 )
 
 _STUB_COMMANDS: dict[str, str] = {
-    "snapshot": "read-only snapshot + four hashes (docs/03 §2)",
     "plan": "produce a changeset/v1 from a request (docs/03 §3)",
     "apply": "transactional apply + readback/hash/netlist proofs (docs/03 §8)",
     "verify": "assertions + global rules + regression + diff (docs/03 §4)",
@@ -116,6 +120,46 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return EXIT_OK if (version_ok and connected and version_match) else EXIT_BLOCKED
 
 
+def _cmd_snapshot(args: argparse.Namespace) -> int:
+    try:
+        snap = snapshot.take_snapshot(args.project, blocks_path=args.blocks, exe=args.exe)
+    except FileNotFoundError as exc:
+        raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+    except ValueError as exc:
+        raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+    except AdapterError as exc:
+        message = str(exc)
+        if message.startswith("project not found") or "no .eprj3 index" in message:
+            raise EirError(E_PROJECT_NOT_FOUND, message, exit_code=EXIT_INVALID_INPUT) from exc
+        if "unsupported project mode" in message:
+            raise EirError(E_UNSUPPORTED_PROJECT_MODE, message, exit_code=EXIT_INVALID_INPUT) from exc
+        if "snapshot read failed" in message or "snapshot read returned" in message:
+            raise EirError(E_SNAPSHOT_FAILED, message, exit_code=EXIT_FAIL) from exc
+        raise EirError(E_ADAPTER_UNAVAILABLE, message, exit_code=EXIT_BLOCKED) from exc
+
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(
+            json.dumps(snap, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    summary = {
+        "ok": True,
+        "out": args.out,
+        "project": snap["project"],
+        "schematic": snap["schematic"],
+        "counts": {
+            "components": len(snap["components"]),
+            "pins": len(snap["pins"]),
+            "nets": len(snap["nets"]),
+        },
+        "hashes": snap["hashes"],
+        "warnings": snap.get("provenance", {}).get("warnings", []),
+    }
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
 def _cmd_stub(args: argparse.Namespace) -> int:
     payload = {
         "ok": False,
@@ -143,6 +187,13 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--probe", action="store_true", help="reserved: deeper source/netlist probes")
     doctor.add_argument("--editor", action="store_true", help="reserved: active editor document probe")
     doctor.set_defaults(func=_cmd_doctor)
+
+    snap = sub.add_parser("snapshot", help="read-only snapshot + four hashes (docs/03 §2)")
+    snap.add_argument("--project", required=True, help="local .eprj3 folder project (dir or index file)")
+    snap.add_argument("--blocks", help="optional blocks.yaml (blocks/v1)")
+    snap.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
+    snap.add_argument("--out", help="write snapshot JSON to this path")
+    snap.set_defaults(func=_cmd_snapshot)
 
     for name, description in _STUB_COMMANDS.items():
         stub = sub.add_parser(name, help=description, description=description)
