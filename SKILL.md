@@ -47,6 +47,15 @@ eir loop --project <path/to/board.eprj3> --blocks <blocks.yaml> --request "<用�
 
 通过则出报告；不通过且未触停机规则则回到 2；触停机规则则停止、回滚基线、报「未收敛」。
 
+收敛后如需独立复核与归档报告（不写工程）：
+
+```bash
+eir verify --project <copy> --baseline <before.json> --changeset <cs.json> \
+           --blocks <blocks.yaml> --suite <tests.yaml> --trace --out <dir>
+# → report.json / report.md / 自包含 report.html / junit.xml + readback.json / hashes.json / netlist.diff.json
+eir golden --project <copy>        # 读 → 原样写回 → 重读，semantic_hash 不变（对副本运行）
+```
+
 **四条不可违反**：
 
 - **不许自行放宽 `max_iters`**。

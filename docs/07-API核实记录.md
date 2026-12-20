@@ -700,3 +700,41 @@ raw: 41f0bc10… → 35f1a7be…
 结论：16/16 器件经 `update` 原样写回 + `save()` + 屏障后，`semantic_hash` / `intent_hash` / `protected_hash` 全部不变；`raw_hash` 变化仅来自 `P1.esch2` 的重新序列化（`board.eprj3` 索引未变），与 G22 判据一致。
 
 **③ 单测（`tests/test_golden.py`，12 项）**：`compare_roundtrip` 同快照无差异、仅 raw 变化保持语义相等并报告文件变更、语义字段变化逐字段定位（MPN/value）、组件/网络增删；`run_golden` PASS（semantic 不变，raw 变）；语义变化 → FAIL + 自动恢复备份且工程 raw 回到原值；写回不完整/写回异常 → FAIL + 恢复；缺工程 `E_PROJECT_NOT_FOUND`（3）、非本地工程 `E_UNSUPPORTED_PROJECT_MODE`（2）；CLI 成功写 `golden.json/md` 与失败退出码 1。
+
+---
+
+## API-22 · M2：`eir matrix` 多 provider 兼容性矩阵（M1–M3 机制）+ 真实实跑（2026-12-20）
+
+**① 实现落点（`src/eir/matrix.py` + `cases/matrix.yaml` + `providers.yaml`）**
+
+- **案例清单** `cases/matrix.yaml`（`cases/` 目录下，相对路径按清单所在目录解析）：`version: 1` + `cases[]`，每项 `id` / `description` / `requestFile` 或 `request` / `project`（本地 `.eprj3` 文件夹）/ 可选 `blocks`、`suite` / `maxIters` / `expect`；当前 1 条：`T1-indicator`（`t1-indicator/request.md` + `_baseline/board` + `_baseline/blocks.yaml` + `_baseline/tests.yaml`，`maxIters: 5`，`expect: {state: PASSED, minRounds: 2}`）。加载时校验唯一 id、工程存在、`blocks/suite` 存在、`expect` 形状与 `minRounds <= maxRounds`。
+- **Provider 配置** `providers.yaml`（`version: 1` + `providers[]`）：每项必须有 `id` / `name` / `version`（模型名 + 版本，写入每格记录）/ `type`（`builtin-template` | `command`）/ `kind`（`reference` | `model`；`builtin-template` 缺省为 `reference`）/ 可选 `command`（字符串列表，`command` 类型必填）/ `timeoutSec`（默认 300）。
+  - `builtin-template`：进程内调用 `planner.plan_changeset`（离线确定性参考实现，不是模型）；
+  - `command`：外部进程（LLM 适配器）。eir 把 `--snapshot <snapshot.json> --request-file <request.txt> --diagnosis <diagnosis.json> --round <n> --changeset-id <id> --out <changeset.json>` 追加到 `provider.command` 后执行（cwd = 该格 provider 工作目录）；`round-k/` 下写入 `snapshot.json` / `request.txt` / `diagnosis.json`（首轮为 `null`，后续为上一轮结构化诊断），要求命令写出 `changeset/v1` JSON 到 `--out` 且退出码 0。
+  - 失败语义：非 0 退出 → `E_PROVIDER_FAILED`；超时 → `E_PROVIDER_TIMEOUT`；未写/非法 JSON/非对象 → `E_PROVIDER_INVALID_OUTPUT`。这些 `EirError` 由 `loop` 在 plan 阶段记录为该轮 `INVALID`（`errorCode` 进入格子日志），不会中断整张矩阵。
+  - 当前 `providers.yaml` **只启用 `offline-template`（`kind: reference`）**；真实模型（≥2 家底线、≥3 家加分）需接入外部 LLM 适配器并配 API 凭据，排在 M4 接入并运行——如实声明，未用参考实现冒充模型。
+- **逐格执行与隔离**：每个（案例 × provider）在独立临时目录复制基线工程（`<tmp>/board`）后调用 `loop.run_loop`（`plan_fn` = 该 provider 的适配器，`blocks/suite/maxIters/out_dir/backup_root` 按案例传入）；模型产出仍由 `changeset.validate` + `check_preconditions` + 闭包检查把关，模型不得自述通过。原仓库基线与案例目录不被修改（实测运行前后 `raw_hash` 一致）。
+- **判定 `expect`**：`state`（默认 `PASSED`，可写 `NOT_CONVERGED` / `INVALID` / `FAILED` / `ROLLBACK_FAILED` 以支持负例）、`minRounds`、`maxRounds`、`code`（如 `E_MAX_ITERS`）；`PASSED` 额外要求 `ok=true`。所有检查项都记录在 `cell.judgement.checks`。
+- **记录（M2）**：`--record` 时在 `--out`（缺省 `.eir/matrix`）写 `logs/<case>/<provider>.log`（人读：案例 / provider 名称+版本+kind+type / 命令 / 工程 / 需求 / maxIters / expect / 状态 / 退出码 / 耗时 / 逐次 provider 调用的命令、退出码、耗时、stdout/stderr、changesetHash / 每轮结果 / 判定）与 `<provider>.json`（完整 cell + `providerCallsFull` + `loopSummary`）；`cells/<case>/<provider>/` 保留 `loop` 产物（`trajectory.json`、`round-*.changeset.json`、`round-*.result.json`、`report.json`）。`--out` 始终写 `matrix.json` / `matrix.md` / `matrix.html`。
+- **同版本（M3）**：报告记录 `commit`（`git rev-parse HEAD`）、`workingTreeDirty`（`git status --porcelain` 是否非空）与 `caseSet.hash`（`hash_canonical` 案例 id / request / 基线工程 raw_hash / maxIters / expect）；所有单元格共享同一 commit、同一案例集、同一 provider 配置。
+- **底线/加分**：`summary.providersPassedAllCases` 列出全部案例通过的 provider；`baselineMet = count >= --min-providers`（默认 2，按验收表 M1）；`bonusMet = count >= 3`；`--require-baseline` 时 `ok` 额外要求 `baselineMet`（默认 `ok = 所有单元格 passed`，便于单 provider 干跑与负例案例）。`summary.total/passed/failed`、`providersFailed` 一并输出。
+
+**② 真实客户端实跑（干净提交 `c0e81e8`，`workingTreeDirty=false`）**
+
+```
+python -m eir matrix --cases cases --providers providers.yaml --record --out .eir_tmp/matrix-out-clean --min-providers 1
+exit=0  state=PASS  ok=True  commit=c0e81e8ed68200cd15aa55fe52238bf7d5153649  workingTreeDirty=False
+caseSet.hash=sha256:5af28897d08cb08fe46cb9ed74a74f0126709302156396b3c3a01364c5c698e5
+summary: total=1 passed=1 failed=0 providersPassedAllCases=[offline-template] providersFailed=[]
+cell: T1-indicator × offline-template (reference / builtin-template, version 1.0.0) → PASSED, passed=True, rounds=2, exitCode=0, durationMs=175802
+  r1: ROLLED_BACK, E_POSTCONDITION_FAILED, diagnosisSignature=sha256:56366213d320116df71ccf90b2677e2e32f9110471fbc6d9a8d5808971604eac, failed=[current_limit]
+  r2: COMMITTED
+  providerCalls: 2 次 builtin-template，均 exitCode=0（1 ms / 0 ms）
+  判定: state PASSED=PASSED ✓，minRounds 2>=2 ✓
+```
+
+- 产物：`matrix.json`（4,304 B）/ `matrix.md`（1,003 B）/ `matrix.html`（4,884 B）/ `logs/T1-indicator/offline-template.log`（1,600 B）/ `logs/T1-indicator/offline-template.json`（14,060 B）/ `cells/T1-indicator/offline-template/trajectory.json`（275,707 B）；整段实际耗时 2 分 57 秒（本机 headless open 每次约 20–30 s，两轮 loop ≈ 12 次 open）。
+- 结果与既有 T1 记录一致：r1 被 `POWER_INDICATOR.current_limit` 拦截并回滚（诊断签名 `56366213…` 与 API-19 相同），r2 补 10k 限流电阻 + LED2 后提交；`caseSet.hash` 两次运行相同（`5af28897…`），说明案例集与基线内容一致；每次运行的临时副本路径不同 → `projectId` 不同 → `changesetHash` 不同（与 API-19 结论一致，不参与一致性判定）。
+- 说明：`--min-providers 1` 仅用于本次单参考 provider 干跑（报告 `baselineMet=true` 的含义是「达到本次指定的 1 家下限」）；验收表 M1 的 ≥2 家真实模型底线需在 `providers.yaml` 接入至少 2 个 `kind: model` 后用默认 `--min-providers 2` 运行，报告会如实给出 `baselineMet`。
+
+**③ 单测（`tests/test_matrix.py`，15 项）**：仓库 `cases/matrix.yaml` 与 `providers.yaml` 加载（T1-indicator、`projectRawHash`、expect）；案例清单/ provider 配置的非法输入（版本、重复 id、缺工程、缺 request、缺 version、command 缺命令、坏 type、timeout）；`builtin-template` plan_fn 返回合法 changeset 并写调用日志；`command` provider 契约（6 个参数、`round-k/` 输入文件、changeset 解析、调用日志 stdout/truncate）；`command` 失败三态（`E_PROVIDER_FAILED` 带 exitCode/stderr、`E_PROVIDER_INVALID_OUTPUT` 无输出/坏 JSON、`E_PROVIDER_TIMEOUT`）；`run_matrix` 2 provider 全流程（隔离副本不碰基线、`--record` 日志字段齐全、cells/report 文件、providerCalls、artifacts、markdown 内容）；`expect` 不匹配（state/minRounds/ok、负例 state+code 通过）；`min-providers`/`--require-baseline`；runner 抛异常 → `ERROR` 单元格且矩阵继续；`--case/--provider` 过滤与未知 id 拒绝；缺清单 `E_INVALID_INPUT`（3）；CLI 成功/失败/未知案例退出码；`_git_state` 返回 40 位 commit 与 dirty 布尔。

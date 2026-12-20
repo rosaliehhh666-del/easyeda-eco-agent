@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；**157 项单测通过**；仅 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…22）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；**158 项单测通过**；仅 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…22）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -245,7 +245,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] 本地文件夹 `.eprj3` 工程探测（门 0）：生成、headless 打开、`add` 落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致（`docs/07` API-10/11/12）
 - [x] `src/eir/` 骨架（M1 W1）：`pyproject.toml` + CLI 入口 + adapter + 模块占位
 - [x] `eir snapshot`：读器件/引脚/网络、四哈希（raw / semantic / intent / protected）、端点集合网络身份；两次运行四哈希一致
-- [x] 断言/回归引擎：`graph`（kind/pin_role/路径）、`blocks.lint_blocks`、6 类断言 + `all`/`any`、`diff_allowlist`、`regression`（`tests/test_assertions.py` 24 项；当时总计 50 项，现全仓 99 项）
+- [x] 断言/回归引擎：`graph`（kind/pin_role/路径）、`blocks.lint_blocks`、6 类断言 + `all`/`any`、`diff_allowlist`、`regression`（`tests/test_assertions.py` 24 项；当时总计 50 项，现全仓 158 项）
 - [x] `changeset/v1` 校验 + 前置条件 + `blockUpdates` + `protected_state`：`src/eir/changeset.py`
 - [x] 事务执行器 `src/eir/executor.py` + `eir apply`：备份/恢复逐字节一致、逐条写入读回、落盘等待、后置条件复验、失败回滚、`readback_mismatch`/`persist_timeout`/`rollback_fail`/`external_edit`/`external_edit_before` 注入；真实副本 6-op T1-R2 COMMITTED、no-op 重放哈希不变、运行期失败回滚、`E_BASELINE_DRIFT` 零写入、并发修改 `E_CONCURRENT_MODIFICATION` 不回滚（`docs/07` API-18/19）
 - [x] `eir plan` + `planner.py`：T1 两轮模板与显式 `--spec`；孤儿器件 `E_ORPHAN_COMPONENT` 拒绝；`eir loop`/`eir replay`：有界收敛、结构化诊断回喂、失败数单调/同签名/闭包限制、退出前基线恢复（`docs/07` API-19）
