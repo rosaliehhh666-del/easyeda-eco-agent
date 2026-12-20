@@ -4,12 +4,13 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from eir import blocks, cli, errors, snapshot
-from eir.adapter import AdapterError
+from eir.adapter import AdapterError, resolve_project_index
 
 
 def _source_component(ref: str, *, x: float = 300, y: float = 200, value: str = "10kΩ", rotation: float = 0):
@@ -161,6 +162,26 @@ class SnapshotCliErrorsTest(unittest.TestCase):
     def test_take_snapshot_missing_raises_adapter_error(self) -> None:
         with self.assertRaises(AdapterError):
             snapshot.take_snapshot("definitely/missing/project")
+
+
+class RelativeProjectPathTest(unittest.TestCase):
+    def test_resolve_project_index_returns_absolute_for_relative_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp).resolve() / "board"
+            proj.mkdir()
+            index = proj / "board.eprj3"
+            index.write_text("{}", encoding="utf-8")
+            cwd = os.getcwd()
+            try:
+                os.chdir(tmp)
+                resolved_dir = resolve_project_index("board")
+                resolved_index = resolve_project_index(Path("board") / "board.eprj3")
+            finally:
+                os.chdir(cwd)
+            self.assertTrue(resolved_dir.is_absolute())
+            self.assertEqual(resolved_dir, index.resolve())
+            self.assertTrue(resolved_index.is_absolute())
+            self.assertEqual(resolved_index, index.resolve())
 
 
 if __name__ == "__main__":

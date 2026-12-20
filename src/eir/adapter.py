@@ -91,12 +91,12 @@ def format_version(version: tuple[int, int, int] | None) -> str | None:
 
 def resolve_project_index(project: str | os.PathLike[str]) -> Path:
     """Resolve a project folder or a ``.eprj3`` index path to the index file."""
-    path = Path(project).expanduser()
+    path = Path(project).expanduser().resolve()
     if path.is_dir():
         hits = sorted(p for p in path.iterdir() if p.is_file() and p.suffix.lower() == ".eprj3")
         if not hits:
             raise AdapterError(f"no .eprj3 index found in {path}")
-        return hits[0]
+        return hits[0].resolve()
     if path.is_file():
         return path
     raise AdapterError(f"project not found: {path}")

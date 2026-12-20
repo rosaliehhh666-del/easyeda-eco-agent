@@ -482,3 +482,35 @@ UUID：Board1 `c69f5b4abbdfd6d4`、Schematic1 `094c7949429c52df`、P1 `a21a8c5e6
 `sch_Document.renderRegion({ projectId, schematicName, pageName, region: { minX, minY, maxX, maxY }, format: 'png' | 'svg', width })` 在 headless 会话 + 已 `openDocument` 图页时可用（先 `waitForDocumentReady` + `waitForAllDocsConsistent`）：`value` 是 File 对象（`name: 'region.png'`、`size`），`arrayBuffer()` 取字节后在脚本内 base64 回传。本次区域 `{minX:20,minY:240,maxX:960,maxY:800}`、`width:1400` → 68 486 B PNG；常用于布局/重叠的人工复核。
 
 **⑤ 现状**：基线电路已填充（16 器件 / 8 网络），`blocks.yaml` 与 `tests.yaml` 尚未创建（下一步）。
+
+---
+
+## API-16 · 基线 `blocks.yaml`（blocks/v1）与带意图快照（2026-12-20）
+
+**① `cases/_baseline/blocks.yaml`（4 块 / 8 个 require，对齐 `docs/03` §4 与 `docs/04` §0）**
+
+| 块 | intent | members | ports（net） | requires（断言类型） |
+|---|---|---|---|---|
+| `POWER_INPUT` | `usb_c_power_entry` | J1, D1, F1 | VBUS→VBUS_IN, RAIL→5V, GND→GND | `esd_protection`: `path_matches` VBUS→GND through `{ ref: D1 }` |
+| `LDO_RAIL` | `ldo_3v3_regulator` | U1, C1, C2, C3 | VIN→5V, VOUT→3V3, GND→GND | `no_reverse`: `nets_not_equivalent`(VIN,VOUT)；`input_cap` / `output_cap`: `path_matches` through `{ kind: capacitor }` |
+| `POWER_INDICATOR` | `power_on_indicator` | R1, LED1 | VIN→3V3, GND→GND | `current_limit`: `all[ path_matches through [R1, LED1], no_bypass_path must_pass_through [resistor] ]`；`polarity`: `path_matches through [R1, { ref: LED1, pin_role: anode }]` |
+| `BUZZER_DRIVER` | `npn_buzzer_driver` | Q1, BZ1, D2, R2 | CTRL→BUZZ_IN, VCC→3V3, GND→GND | `base_resistor`: `path_matches` CTRL→GND through [R2, Q1]；`flyback_diode`: `path_matches` VCC→GND through [{ ref: D2, pin_role: cathode }, Q1] |
+
+TP1/TP2/TP3 按 `docs/04` §0 不入块（回归断言对象）。所有 require 的 `from/to/through` 顺序按实际拓扑（`3V3 → R1 → LED1 → GND`）。
+
+**② 带 blocks 的 `eir snapshot` 实跑（相对路径传入）**
+
+```
+python -m eir snapshot --project cases/_baseline/board --blocks cases/_baseline/blocks.yaml --out snap.json
+```
+
+- 连续两次 exit 0，`components=16 / pins=36 / nets=8`；两次主体除 `provenance` 外逐字段一致。
+- 四哈希两次一致：raw `sha256:41f0bc10…`（不变）、semantic `sha256:dac0d946…`（不变）、**intent `sha256:425930380444fd6fe4352820d1a80b66db20890d2e060fd8f190c12c082e7825`**（由空 blocks 的 `74234e98…` 变为该值）、protected `sha256:4f53cda1…`。
+- 复核：对 YAML 做 `json.dumps(sort_keys=True, separators=(",",":"))` 后取 sha256，与 snapshot 的 intent 完全一致（`42593038…`）；快照 `blocks` 段即解析后的 YAML（4 块、端口 net 列表与 require id 列表齐全）。
+- 语义：`intent` 只随 blocks 文档变化；`raw` / `semantic` 未受影响；snapshot 只读，仓库文件哈希不变。
+
+**③ 顺带修掉的真实 bug：相对工程路径未绝对化导致 `E_TREE_NOT_READY`**
+
+- 现象：`--project cases/_baseline/board` 时 `lceda-pro open --path` 收到相对路径（`cases\_baseline\board\board.eprj3`，会话记录可见），工程树 16 s 内不就绪，两次都报 `E_SNAPSHOT_FAILED: E_TREE_NOT_READY`；绝对路径则正常。
+- 根因：`adapter.resolve_project_index()` 对目录返回 `hits[0]`（相对路径原样返回）。修复：`Path(project).expanduser().resolve()`，返回绝对 index 路径。
+- 回归：`tests/test_snapshot.py` 新增 `RelativeProjectPathTest`（相对目录/相对 index 均解析为绝对路径）；总单测 **26 项通过**；修复后相对路径 `eir snapshot --blocks` 两次成功。
