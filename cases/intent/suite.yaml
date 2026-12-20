@@ -1,0 +1,269 @@
+# I1–I6 断言类型正反例套件（无客户端依赖，全部基于内联紧凑快照）
+# schema: intent-fixtures/v1；每个 fixture 必须 type 与 assertion.type 一致。
+# expect: PASS 表示正例必须通过；FAIL 表示反例必须由该断言类型判 FAIL。
+schema: intent-fixtures/v1
+description: "Six assertion types with one positive and one negative fixture each (docs/04 I1-I6)"
+fixtures:
+  # ---------------- I1 path_matches ----------------
+  - id: I1-path_matches-positive
+    type: path_matches
+    expect: PASS
+    assertion:
+      type: path_matches
+      from: {net: 3V3}
+      to: {net: GND}
+      through: [{ref: R1}, {ref: LED1, pin_role: anode}]
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+
+  - id: I1-path_matches-negative
+    type: path_matches
+    expect: FAIL
+    assertion:
+      type: path_matches
+      from: {net: 3V3}
+      to: {net: GND}
+      through: [{ref: R1}, {ref: LED1, pin_role: anode}]
+    snapshot:
+      # LED1 reversed: path enters LED1 through pin 2 (cathode), not anode
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "GND"}
+            - {number: "2", name: "K", label: "LED_A"}
+
+  # ---------------- I2 no_bypass_path ----------------
+  - id: I2-no_bypass_path-positive
+    type: no_bypass_path
+    expect: PASS
+    assertion:
+      type: no_bypass_path
+      from: {net: 3V3}
+      to: {net: GND}
+      must_pass_through: [{kind: resistor}]
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+
+  - id: I2-no_bypass_path-negative
+    type: no_bypass_path
+    expect: FAIL
+    assertion:
+      type: no_bypass_path
+      from: {net: 3V3}
+      to: {net: GND}
+      must_pass_through: [{kind: resistor}]
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+        - ref: LED2
+          pins:
+            - {number: "1", name: "A", label: "3V3"}
+            - {number: "2", name: "K", label: "GND"}
+
+  # ---------------- I3 pin_connected ----------------
+  - id: I3-pin_connected-positive
+    type: pin_connected
+    expect: PASS
+    assertion:
+      type: pin_connected
+      pin: R1.2
+      net: LED_A
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+
+  - id: I3-pin_connected-negative
+    type: pin_connected
+    expect: FAIL
+    assertion:
+      type: pin_connected
+      pin: R1.2
+      net: GND
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+
+  # ---------------- I4 net_equivalent ----------------
+  - id: I4-net_equivalent-positive
+    type: net_equivalent
+    expect: PASS
+    assertion:
+      type: net_equivalent
+      a: {pin: R1.2}
+      b: {pin: LED1.1}
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+
+  - id: I4-net_equivalent-negative
+    type: net_equivalent
+    expect: FAIL
+    assertion:
+      type: net_equivalent
+      a: {pin: R1.1}
+      b: {pin: R1.2}
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+
+  # ---------------- I5 nets_not_equivalent ----------------
+  - id: I5-nets_not_equivalent-positive
+    type: nets_not_equivalent
+    expect: PASS
+    assertion:
+      type: nets_not_equivalent
+      a: {pin: R1.1}
+      b: {pin: R1.2}
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+
+  - id: I5-nets_not_equivalent-negative
+    type: nets_not_equivalent
+    expect: FAIL
+    assertion:
+      type: nets_not_equivalent
+      a: {pin: R1.2}
+      b: {pin: LED1.1}
+    snapshot:
+      parts:
+        - ref: R1
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+
+  # ---------------- I6 diff_allowlist ----------------
+  - id: I6-diff_allowlist-positive
+    type: diff_allowlist
+    expect: PASS
+    assertion:
+      type: diff_allowlist
+      allow: [{ref: R2}, {kind: net}]
+    before:
+      parts:
+        - ref: R1
+          value: 1kΩ
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+    after:
+      parts:
+        - ref: R1
+          value: 1kΩ
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+        - ref: R2
+          value: 1kΩ
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "GND"}
+
+  - id: I6-diff_allowlist-negative
+    type: diff_allowlist
+    expect: FAIL
+    assertion:
+      type: diff_allowlist
+      allow: [{ref: R2}, {kind: net}]
+    before:
+      parts:
+        - ref: R1
+          value: 1kΩ
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+    after:
+      parts:
+        # R1 value also changed (1k -> 2k) but only R2 + nets are allowlisted
+        - ref: R1
+          value: 2kΩ
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "LED_A"}
+        - ref: LED1
+          pins:
+            - {number: "1", name: "A", label: "LED_A"}
+            - {number: "2", name: "K", label: "GND"}
+        - ref: R2
+          value: 1kΩ
+          pins:
+            - {number: "1", label: "3V3"}
+            - {number: "2", label: "GND"}

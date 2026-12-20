@@ -1,6 +1,6 @@
 """``eir`` command line entry point.
 
-Implemented: ``doctor``, ``snapshot``, ``apply``, ``intent lint|run``, ``regression run``.
+Implemented: ``doctor``, ``snapshot``, ``plan``, ``apply``, ``intent lint|run|test``, ``regression run``, ``loop``.
 Every other command from ``docs/02-验收表.md`` is registered as an explicit
 ``E_NOT_IMPLEMENTED`` stub so callers get a machine-readable answer.
 """
@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, assertions, executor, regression, snapshot
+from . import __version__, assertions, executor, intenttest, loop as loop_mod, planner, regression, snapshot
 from . import blocks as blocks_mod
 from .adapter import (
     MIN_CLIENT_VERSION,
@@ -37,10 +37,7 @@ from .errors import (
 )
 
 _STUB_COMMANDS: dict[str, str] = {
-    "plan": "produce a changeset/v1 from a request (docs/03 §3)",
     "verify": "assertions + global rules + regression + diff (docs/03 §4)",
-    "loop": "bounded convergence controller (docs/03 §6)",
-    "replay": "replay a recorded trajectory without a model",
     "golden": "golden test: read -> write back unchanged -> semantic_hash unchanged",
     "matrix": "multi-model compatibility matrix",
     "export": "export BOM / manufacture data",
@@ -223,9 +220,20 @@ def _cmd_intent_lint(args: argparse.Namespace) -> int:
     return EXIT_OK if ok else EXIT_FAIL
 
 
-def _cmd_intent_test_stub(args: argparse.Namespace) -> int:
-    """Reserved CLI surface for the I1-I6 fixture suite (docs/02 G9)."""
-    return _cmd_stub(argparse.Namespace(command="intent test"))
+def _cmd_intent_test(args: argparse.Namespace) -> int:
+    suite_path = args.suite or "cases/intent"
+    try:
+        suite = intenttest.load_fixture_suite(suite_path)
+    except (FileNotFoundError, ValueError) as exc:
+        raise EirError(E_INVALID_INPUT, f"invalid intent fixture suite: {exc}", exit_code=EXIT_INVALID_INPUT) from exc
+    report = intenttest.run_fixture_suite(suite)
+    if args.out:
+        _write_json_out(args.out, report)
+    if args.format == "md":
+        print(intenttest.format_markdown(report))
+    else:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    return EXIT_OK if report.get("ok") else EXIT_FAIL
 
 
 def _cmd_intent_run(args: argparse.Namespace) -> int:
@@ -308,6 +316,125 @@ def _cmd_apply(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_plan(args: argparse.Namespace) -> int:
+    snap = _load_snapshot_file(args.snapshot)
+    request = args.request
+    if args.request_file:
+        req_path = Path(args.request_file).expanduser()
+        if not req_path.is_file():
+            raise EirError(E_INVALID_INPUT, f"request file not found: {req_path}", exit_code=EXIT_INVALID_INPUT)
+        request = req_path.read_text(encoding="utf-8").strip()
+    if not request:
+        raise EirError(
+            E_INVALID_INPUT,
+            "provide --request or --request-file",
+            exit_code=EXIT_INVALID_INPUT,
+        )
+    diagnosis = planner.load_json_file(args.diagnosis, "diagnosis") if args.diagnosis else None
+    spec = planner.load_json_file(args.spec, "plan spec") if args.spec else None
+    doc = planner.plan_changeset(
+        snap,
+        request,
+        diagnosis=diagnosis,
+        round_no=args.round,
+        changeset_id=args.changeset_id,
+        spec=spec,
+    )
+    if args.out:
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    summary = {
+        "ok": True,
+        "out": args.out,
+        "changesetId": doc["changesetId"],
+        "round": doc["round"],
+        "operations": [{"seq": op["seq"], "op": op["op"], **{k: op[k] for k in ("ref", "net", "from") if k in op}} for op in doc["operations"]],
+        "preconditions": [c["type"] for c in doc["preconditions"]],
+        "protectedObjects": doc["protectedObjects"],
+        "blockUpdates": doc["blockUpdates"],
+        "postconditions": [c["type"] for c in doc["postconditions"]],
+        "changesetHash": planner.changeset_hash(doc),
+    }
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
+def _read_request(args: argparse.Namespace) -> str:
+    request = getattr(args, "request", None)
+    request_file = getattr(args, "request_file", None)
+    if request_file:
+        req_path = Path(request_file).expanduser()
+        if not req_path.is_file():
+            raise EirError(E_INVALID_INPUT, f"request file not found: {req_path}", exit_code=EXIT_INVALID_INPUT)
+        request = req_path.read_text(encoding="utf-8").strip()
+    if not request:
+        raise EirError(E_INVALID_INPUT, "provide --request or --request-file", exit_code=EXIT_INVALID_INPUT)
+    return request
+
+
+def _loop_summary(report: dict) -> dict:
+    rounds = []
+    for rec in (report.get("trajectory") or {}).get("rounds") or []:
+        outcome = rec.get("outcome") or {}
+        diag = rec.get("diagnosis") or {}
+        rounds.append(
+            {
+                "round": rec.get("round"),
+                "changesetId": rec.get("changesetId"),
+                "outcome": outcome.get("state"),
+                "errorCode": outcome.get("errorCode"),
+                "failed": [f"{f.get('block') or f.get('test') or f.get('kind')}.{f.get('require') or ''}".rstrip(".") for f in rec.get("failedAssertions") or []],
+                "diagnosisRule": diag.get("rule"),
+                "diagnosisSignature": rec.get("diagnosisSignature"),
+            }
+        )
+    return {
+        "ok": report.get("ok"),
+        "state": report.get("state"),
+        "code": report.get("code"),
+        "rounds": report.get("rounds"),
+        "notConverged": report.get("notConverged"),
+        "blockedBy": report.get("blockedBy"),
+        "outDir": report.get("outDir"),
+        "lastDiagnosis": report.get("lastDiagnosis"),
+        "roundsDetail": rounds,
+    }
+
+
+def _cmd_loop(args: argparse.Namespace) -> int:
+    request = _read_request(args)
+    capabilities = _load_json_file(args.capabilities, "capabilities") if args.capabilities else None
+    report = loop_mod.run_loop(
+        args.project,
+        request,
+        blocks=args.blocks,
+        suite=args.suite,
+        max_iters=args.max_iters,
+        exe=args.exe,
+        out_dir=args.out,
+        backup_root=args.backup_root,
+        capabilities=capabilities,
+    )
+    print(json.dumps(_loop_summary(report), ensure_ascii=False, indent=2))
+    return int(report.get("exitCode", EXIT_FAIL))
+
+
+def _cmd_replay(args: argparse.Namespace) -> int:
+    trajectory = loop_mod.load_trajectory(args.trajectory)
+    report = loop_mod.replay_trajectory(
+        args.project,
+        trajectory,
+        blocks=args.blocks,
+        suite=args.suite,
+        exe=args.exe,
+        backup_root=args.backup_root,
+    )
+    _write_json_out(args.out, report)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return EXIT_OK if report.get("ok") else EXIT_FAIL
+
+
 def _cmd_stub(args: argparse.Namespace) -> int:
     payload = {
         "ok": False,
@@ -343,6 +470,17 @@ def build_parser() -> argparse.ArgumentParser:
     snap.add_argument("--out", help="write snapshot JSON to this path")
     snap.set_defaults(func=_cmd_snapshot)
 
+    plan = sub.add_parser("plan", help="produce a changeset/v1 from a snapshot and request (docs/03 §3)")
+    plan.add_argument("--snapshot", required=True, help="snapshot JSON from 'eir snapshot'")
+    plan.add_argument("--request", help="natural-language request text")
+    plan.add_argument("--request-file", help="read request text from this file")
+    plan.add_argument("--diagnosis", help="optional previous-round diagnosis JSON for a fix round")
+    plan.add_argument("--spec", help="optional explicit plan spec JSON (operations/blockUpdates/postconditions)")
+    plan.add_argument("--round", type=int, default=1, help="round number (default 1)")
+    plan.add_argument("--changeset-id", help="override changesetId")
+    plan.add_argument("--out", help="write changeset JSON to this path")
+    plan.set_defaults(func=_cmd_plan)
+
     apply = sub.add_parser("apply", help="transactional apply + readback/hash/netlist proofs (docs/03 §8)")
     apply.add_argument("--project", required=True, help="local .eprj3 folder project (dir or index file)")
     apply.add_argument("--changeset", required=True, help="changeset/v1 JSON file")
@@ -350,10 +488,33 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("--suite", help="tests.yaml (regression/v1) for regression postconditions")
     apply.add_argument("--capabilities", help="optional capabilities.json for capability preconditions")
     apply.add_argument("--backup-root", help="base directory for backups (default: <project_parent>/.eir/backups)")
-    apply.add_argument("--inject", help="fault injection: readback_mismatch|persist_timeout|rollback_fail|netlist_export_fail")
+    apply.add_argument("--inject", help="fault injection: readback_mismatch|persist_timeout|rollback_fail|netlist_export_fail|external_edit|external_edit_before")
     apply.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
     apply.add_argument("--out", help="write transaction JSON report to this path")
     apply.set_defaults(func=_cmd_apply)
+
+    loop = sub.add_parser("loop", help="bounded plan -> apply -> diagnose convergence loop (docs/03 §6)")
+    loop.add_argument("--project", required=True, help="local .eprj3 folder project (dir or index file)")
+    loop.add_argument("--request", help="natural-language request text")
+    loop.add_argument("--request-file", help="read request text from this file")
+    loop.add_argument("--blocks", help="blocks.yaml (default: cases/_baseline/blocks.yaml if present)")
+    loop.add_argument("--suite", help="tests.yaml (default: cases/_baseline/tests.yaml if present)")
+    loop.add_argument("--max-iters", type=int, default=5, help="maximum rounds (default 5)")
+    loop.add_argument("--out", help="directory for trajectory.json / round artifacts")
+    loop.add_argument("--capabilities", help="optional capabilities.json")
+    loop.add_argument("--backup-root", help="base directory for transaction backups")
+    loop.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
+    loop.set_defaults(func=_cmd_loop)
+
+    replay = sub.add_parser("replay", help="replay a recorded trajectory/v1 without a model")
+    replay.add_argument("--project", required=True, help="clean baseline local .eprj3 project")
+    replay.add_argument("--trajectory", required=True, help="trajectory.json from 'eir loop --out'")
+    replay.add_argument("--blocks", help="override blocks.yaml (default: path stored in trajectory)")
+    replay.add_argument("--suite", help="override tests.yaml (default: path stored in trajectory)")
+    replay.add_argument("--backup-root", help="base directory for transaction backups")
+    replay.add_argument("--exe", help="path to lceda-pro executable")
+    replay.add_argument("--out", help="write replay JSON report to this path")
+    replay.set_defaults(func=_cmd_replay)
 
     intent = sub.add_parser("intent", help="blocks/v1 lint and assertion evaluation")
     intent_sub = intent.add_subparsers(dest="intent_command", metavar="<lint|run>")
@@ -368,11 +529,11 @@ def build_parser() -> argparse.ArgumentParser:
     intent_run.add_argument("--blocks", required=True, help="blocks.yaml (blocks/v1)")
     intent_run.add_argument("--out", help="write JSON report to this path")
     intent_run.set_defaults(func=_cmd_intent_run)
-    intent_test = intent_sub.add_parser("test", help="run the I1-I6 assertion fixture suite (reserved; cases/intent/ pending)")
-    intent_test.add_argument("--suite", help="fixture suite directory (cases/intent/)")
+    intent_test = intent_sub.add_parser("test", help="run the I1-I6 assertion fixture suite (cases/intent/)")
+    intent_test.add_argument("--suite", default="cases/intent", help="fixture suite dir/file (default: cases/intent)")
     intent_test.add_argument("--format", choices=("json", "md"), default="json")
     intent_test.add_argument("--out", help="write report to this path")
-    intent_test.set_defaults(func=_cmd_intent_test_stub)
+    intent_test.set_defaults(func=_cmd_intent_test)
 
     reg = sub.add_parser("regression", help="hardware regression suite")
     reg_sub = reg.add_subparsers(dest="regression_command", metavar="<run>")

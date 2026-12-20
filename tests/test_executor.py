@@ -125,6 +125,29 @@ class BackupRestoreTests(unittest.TestCase):
             self.assertEqual(ctx.exception.exit_code, errors.EXIT_ROLLBACK_FAILED)
             self.assertEqual(snapshot.raw_hash(project), changed_hash)
 
+    def test_concurrent_changes_detects_new_or_unexpected_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "board"
+            _write_project(project)
+            baseline = executor.file_manifest(project)
+            self.assertEqual(
+                executor._concurrent_changes(project, baseline, "Schematic1"),
+                {"new": [], "changed": [], "removed": []},
+            )
+            # editor's own expected writes are ignored
+            (project / "sch" / "Schematic1" / "P1.esch2").write_text("editor-write\n", encoding="utf-8")
+            (project / "board.eprj3").write_text('{"format":"folder","v":2}\n', encoding="utf-8")
+            self.assertEqual(
+                executor._concurrent_changes(project, baseline, "Schematic1"),
+                {"new": [], "changed": [], "removed": []},
+            )
+            # new source file and unexpected modified file are reported
+            (project / "external-edit.marker").write_text("human edit\n", encoding="utf-8")
+            (project / "pcb" / "PCB1.epcb2").write_text("human pcb edit\n", encoding="utf-8")
+            changes = executor._concurrent_changes(project, baseline, "Schematic1")
+            self.assertIn("external-edit.marker", changes["new"])
+            self.assertIn("pcb/PCB1.epcb2", changes["changed"])
+
     def test_missing_backup_manifest_fails_with_rollback_code(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "board"

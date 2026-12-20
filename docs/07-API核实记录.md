@@ -596,3 +596,49 @@ python -m eir snapshot --project cases/_baseline/board --blocks cases/_baseline/
 6. **`ensure_net_label` 局限（V1 如实声明）**：客户端 `SCH_SourcePrimitiveAttribute` 只有 `addNetLabel/updateNetLabel/removeNetLabel`，无 list/get，无法判断同位置是否已存在同名标签；V1 仅调用 `addNetLabel` 并校验返回值中的 net，因此不是严格幂等的 ensure（对已修改基线重复应用会再次添加标签）；主要路径（T1/T2）通过 `ensure_connection` 的 `wire.net` 命名网络，不依赖该 op。
 
 **④ 未覆盖/仍待做**：`--inject netlist_export_fail` 代码路径为写前能力门（尚无真实故障注入实测）；`external_edit`（运行中人工修改）尚未实现为注入项；`plan/verify/loop/replay/golden/matrix/export` 仍为占位；未关闭编辑器会话时的恢复行为未测（设计上要求先关会话）。
+
+---
+
+## API-19 · M1 W2–W3：`eir plan` / 闭环 `loop` / `replay` / `intent test` / 并发修改检测（2026-12-20）
+
+**① 基线绑定修正：`projectId` 不参与漂移判定**
+
+- 发现：本地文件夹工程的 `projectId` 随绝对路径变化（同一份文件复制到另一目录，raw/semantic 哈希相同而 projectId 不同）；此前硬校验会让"仓库克隆到评委路径 / 临时副本 / 重放"全部误报 `E_BASELINE_DRIFT`。
+- 修正：`changeset.check_preconditions` 只用四哈希（raw/semantic/intent/protected）判定基线内容一致；`baseline.projectId` 保留作追溯。apply 报告新增 `baselineProjectIdMatches`（仅信息，不阻断）。
+- 实测：把 `exec_lab` 的 T1-R2 变更单（对 `portable_board` 不同路径）直接 apply → exit 0 COMMITTED，`baselineProjectIdMatches=false`、6 op 全部通过。离线重放/提交轨迹因此可跨路径复现。
+
+**② `eir plan`（`src/eir/planner.py` + CLI）**
+
+- 内置 T1 两轮模板：请求含"指示灯 + 3V3/电源"时，无诊断 → r1 仅加 LED2 并直连 3V3/GND（故意无电阻，供 `current_limit` 拦截）；诊断含 `current_limit`/限流 → r2 加 R10(0603WAF1001T5E)+LED2，串联 `3V3→R10→LED2→GND`，`blockUpdates` 归入 `POWER_INDICATOR`。
+- 自动生成 `baseline`（四哈希+projectId）、`preconditions`（hashes_match / editor_active / components_absent 或 present）、`protectedObjects`（存在 J1 则 footprint:J1）、`postconditions`（bom_delta / intent_pass / regression_pass / protected_unchanged / diff_allowlist），并调用 `changeset.check_preconditions` 拒绝孤儿器件（含 `"不声明块"` 负例触发 `E_ORPHAN_COMPONENT`）。
+- 通用 `--spec plan.json`：提供 `operations`（可带 `blockUpdates`/`protectedObjects`/`preconditions`/`postconditions`），缺省的门禁按操作推导；同样做 schema + 孤儿校验。
+- 单测 `tests/test_planner.py` 7 项：r1/r2 操作、孤儿负例、未知请求 `E_NOT_SUPPORTED`、spec 默认 postconditions、spec 孤儿拒绝、round/id 校验。
+
+**③ 闭环控制器 `loop.py` + `eir loop` / `eir replay`**
+
+- 规则：每轮从基线快照重算；`plan_fn` 默认 `planner.plan_changeset`；`apply_transaction` 提交且无失败断言 → `PASSED`；`E_POSTCONDITION_FAILED` 且含 postconditions → 视为 ROLLED_BACK 并抽取失败断言 → `build_diagnosis`（`{code, rule, block, severity, message, evidence, fix_hint, closure, failures, failedCount, signature}`）；同签名连续两轮 → `E_SIGNATURE_STUCK`；失败数未严格下降 → `E_NOT_CONVERGING`；修正轮仅允许失败块/闭包 refs（含 `blockUpdates.addMembers` 新增成员）否则 `E_OUT_OF_CLOSURE`；达 `max_iters` → `E_MAX_ITERS`、`notConverged=true`、exit 1；非收敛退出前按基线备份恢复并校验 raw 哈希；并发修改/回滚失败不恢复以保护现场。
+- 实测（仓库外副本）：T1 请求"在 3V3 上加一个电源指示灯。"，`max-iters 5` → exit 0，`state=PASSED`、`rounds=2`；r1 `ROLLED_BACK` + `POWER_INDICATOR.current_limit` FAIL + diagnosis signature `sha256:56366213…`，r2 `COMMITTED`；产物 `trajectory.json` / `report.json` / `round-1.*` / `round-2.*`。
+- `eir replay --project <clean-copy> --trajectory trajectory.json`：r1 重放得到同一 `E_POSTCONDITION_FAILED` 与同一 `diagnosisHash`（`sha256:bdb430ab…`）；r2 COMMITTED，`semantic/intent/protected` 哈希与后置条件状态与记录一致。注意 r2 `raw_hash` 不要求一致（`rawHashEqual=false`）：本地工程索引/清单含时间戳，重放后字节不必逐字节相同；判据是语义等价 + 后置条件一致。
+- CLI 默认：`--blocks`/`--suite` 未传且 `cases/_baseline/blocks.yaml` / `tests.yaml` 存在时自动采用；`loop --out DIR` 落盘轨迹与每轮变更单/结果。
+- 单测 `tests/test_loop.py` 6 项：诊断结构/闭包/签名稳定性、闭包拒绝 `E_OUT_OF_CLOSURE`、模拟两轮收敛、`E_MAX_ITERS`、`E_SIGNATURE_STUCK`、第二轮回退越界在 apply 前被拒。
+- 案例：`cases/t1-indicator/request.md` + `run.py` / `run.sh`；在临时副本跑 loop 与同路径重置后的 replay，断言 r1 `current_limit` FAIL / r2 COMMITTED / replay 两轮一致（脚本不修改仓库内基线）。端到端实跑（12/20）：`T1 indicator-loop PASS rounds=2 …`、`T1 replay PASS rounds=2 …`；本机总耗时约 **11 分 16 秒**（14 次 headless open × ~27–30 s + 轮次读网表等待），属客户端当前性能，不是逻辑阻塞。
+
+**④ `eir intent test`（`src/eir/intenttest.py` + `cases/intent/suite.yaml`）**
+
+- 夹具格式 `intent-fixtures/v1`：内联紧凑快照 `parts`（ref / pins[{number,name,label}] / 可选 value）由加载器规范化为 `snapshot/v1`；`diff_allowlist` 使用 `before` + `after`；每项声明 `type` / `expect(PASS|FAIL)` / `assertion`。
+- `cases/intent/suite.yaml` 12 条夹具：`path_matches`（串联正向 / LED 反接负向）、`no_bypass_path`（仅电阻路径正向 / LED2 直连旁路负向）、`pin_connected`（R1.2→LED_A 正向 / R1.2→GND 负向）、`net_equivalent`（两 pin 同网正向 / 不同网负向）、`nets_not_equivalent`（不同网正向 / 同网负向）、`diff_allowlist`（仅 R2+网络正向 / R1 值被改未列白名单负向）。
+- 实跑：`python -m eir intent test --suite cases/intent --format md` → exit 0，**12/12 fixtures correct，6/6 types covered**；JSON 输出含每项 actualType/expect/actual/passed、覆盖统计与 `ok`。
+- 单测 `tests/test_intenttest.py` 7 项：套件 12/12、负例由本类型判 FAIL、错误 expect、缺少负例覆盖、非法 shape、CLI md/json、坏路径 exit 3。
+
+**⑤ 并发修改检测与 `external_edit` 注入（`executor.py`）**
+
+- 写前检查：`raw_hash(project) != before.hashes.raw` → `E_BASELINE_DRIFT`（exit 3、`stage=pre_write`、零写入，不覆盖外部改动）。`--inject external_edit_before` 在基线快照后写入 `external-edit.marker` 触发该路径；实测 exit 3、marker 保留、P1 未改。
+- 写入期间检查：以写前 `file_manifest` 为基准，允许编辑器只修改索引 `*.eprj3` 与 `sch/<schematicName>/*.esch2|.ecfg`；任何新增/删除/非预期修改（新文件、pcb/ecfg 等）→ `_ConcurrentEdit` → `E_CONCURRENT_MODIFICATION`（exit 1，`terminal=concurrent_modification`，`rolledBack=false`，**不自动恢复**以保留人工改动，备份保留）。
+- `--inject external_edit`：首条 op 成功后写入 `external-edit.marker`；实测 exit 1、`externalChanges.new=['external-edit.marker']`、marker 保留、备份目录存在且 `operationsExecuted` 记录首条 op。
+- 单测 `tests/test_executor.py` 增加 `_concurrent_changes` 允许编辑器写入/检出新增与意外修改；全仓单测 **99 项通过**（`test_assertions` 24、`test_changeset` 17、`test_executor` 12、`test_planner` 7、`test_loop` 6、`test_intenttest` 7、`test_skeleton` 14、`test_snapshot` 12）。
+
+**⑥ 当前命令实现状态**
+
+- 已实现：`doctor`、`snapshot`、`plan`、`apply`、`intent lint|run|test`、`regression run`、`loop`、`replay`。
+- 仍为 `E_NOT_IMPLEMENTED` 占位：`verify`、`golden`、`matrix`、`export`。
+- 性能观察：本次测试时本机 `lceda-pro open --headless true` 单次约 27 s（早些时候为 ~3 s，受本机客户端/环境影响），因此一次 2 轮 loop+replay 的 T1 脚本需数分钟；`cases/t1-indicator/run.py` 会在 stderr 输出阶段进度，不表示卡死。

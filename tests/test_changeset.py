@@ -197,13 +197,12 @@ class PreconditionTests(unittest.TestCase):
                 self.assertEqual(ctx.exception.code, errors.E_BASELINE_DRIFT)
                 self.assertEqual(ctx.exception.exit_code, errors.EXIT_INVALID_INPUT)
 
-    def test_project_id_mismatch_is_drift(self) -> None:
+    def test_project_id_mismatch_is_allowed_when_hashes_match(self) -> None:
+        # local folder projectId is path-derived; portability rests on hashes
         snap = make_snapshot()
         doc = make_changeset(snap)
-        doc["baseline"]["projectId"] = "other"
-        with self.assertRaises(errors.EirError) as ctx:
-            changeset.check_preconditions(doc, snap)
-        self.assertEqual(ctx.exception.code, errors.E_BASELINE_DRIFT)
+        doc["baseline"]["projectId"] = "other-path-project-id"
+        changeset.check_preconditions(doc, snap)
 
     def test_components_absent_and_present(self) -> None:
         snap = make_snapshot()

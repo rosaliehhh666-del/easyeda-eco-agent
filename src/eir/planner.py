@@ -1,0 +1,304 @@
+"""Deterministic planner: request / diagnosis / optional spec -> ``changeset/v1``.
+
+V1 has no hidden model call: the built-in T1 templates encode the two rounds
+used by the closed-loop demo, and ``--spec`` accepts an explicit plan document
+for arbitrary changesets.  Every produced changeset goes through
+``changeset.check_preconditions`` so schema errors and orphan new components
+are rejected before it can ever reach the executor.
+"""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+from . import changeset, errors
+from .snapshot import canonical_json, hash_canonical
+
+DEFAULT_LIBRARY_UUID = "0819f05c4eef4c71ace90d822a990e87"
+
+T1_LED = {"ref": "LED2", "name": "KT-0603R", "at": [640, 540]}
+T1_RESISTOR = {"ref": "R10", "name": "0603WAF1001T5E", "at": [500, 540]}
+T1_TESTS = ["RG-LDO", "RG-TESTPOINT", "RG-PROTECT", "RG-INDICATOR"]
+
+
+def _is_t1_request(request: str) -> bool:
+    text = (request or "").strip()
+    return ("指示灯" in text) and ("3V3" in text.upper() or "电源" in text or "LED" in text.upper())
+
+
+def _current_limit_fix(diagnosis: dict[str, Any] | None) -> bool:
+    """True when the previous round's diagnosis asks for a current limiter."""
+    if not diagnosis:
+        return False
+    blob = json.dumps(diagnosis, ensure_ascii=False)
+    for token in ("current_limit", "限流", "串入电阻", "串联电阻", "限流电阻"):
+        if token in blob:
+            return True
+    return False
+
+
+def _baseline(snapshot: dict[str, Any]) -> dict[str, Any]:
+    project = snapshot.get("project") or {}
+    hashes = snapshot.get("hashes") or {}
+    missing = [k for k in changeset.BASELINE_HASH_KEYS if not hashes.get(k)]
+    if missing:
+        raise errors.EirError(
+            errors.E_INVALID_INPUT,
+            f"snapshot has no hashes for {missing}; run 'eir snapshot' first",
+            exit_code=errors.EXIT_INVALID_INPUT,
+        )
+    return {
+        "projectId": str(project.get("projectId") or "unknown-project"),
+        **{k: hashes[k] for k in changeset.BASELINE_HASH_KEYS},
+    }
+
+
+def _existing_refs(snapshot: dict[str, Any]) -> set[str]:
+    return {
+        str(c.get("ref"))
+        for c in snapshot.get("components") or []
+        if isinstance(c, dict) and c.get("ref")
+    }
+
+
+def _base_preconditions(snapshot: dict[str, Any], baseline: dict[str, Any], operations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    existing = _existing_refs(snapshot)
+    new_refs: list[str] = []
+    present_refs: list[str] = []
+    for op in operations:
+        kind = op.get("op")
+        if kind in ("remove_component", "set_property", "replace_component") and op.get("ref"):
+            present_refs.append(str(op["ref"]))
+        elif kind == "ensure_component" and op.get("ref") and str(op["ref"]) not in existing:
+            new_refs.append(str(op["ref"]))
+    conds: list[dict[str, Any]] = [
+        {"type": "hashes_match", "expect": {k: baseline[k] for k in changeset.BASELINE_HASH_KEYS}},
+        {"type": "editor_active", "kind": "schematic"},
+    ]
+    if new_refs:
+        conds.append({"type": "components_absent", "refs": sorted(dict.fromkeys(new_refs))})
+    if present_refs:
+        conds.append({"type": "components_present", "refs": sorted(dict.fromkeys(present_refs))})
+    return conds
+
+
+def _component_ops(spec: dict[str, Any], *, include_resistor: bool) -> list[dict[str, Any]]:
+    lib = DEFAULT_LIBRARY_UUID
+    ops: list[dict[str, Any]] = []
+    seq = 1
+    if include_resistor:
+        ops.append(
+            {
+                "seq": seq,
+                "op": "ensure_component",
+                "ref": T1_RESISTOR["ref"],
+                "libraryUuid": lib,
+                "name": T1_RESISTOR["name"],
+                "at": list(T1_RESISTOR["at"]),
+            }
+        )
+        seq += 1
+    ops.append(
+        {
+            "seq": seq,
+            "op": "ensure_component",
+            "ref": T1_LED["ref"],
+            "libraryUuid": lib,
+            "name": T1_LED["name"],
+            "at": list(T1_LED["at"]),
+        }
+    )
+    seq += 1
+    if include_resistor:
+        connections = [
+            ("R10.1", "3V3"),
+            ("R10.2", "LED2_A"),
+            ("LED2.1", "LED2_A"),
+            ("LED2.2", "GND"),
+        ]
+    else:
+        # r1 deliberately wires the LED straight across 3V3/GND: the intent
+        # assertion `current_limit` (no_bypass_path) must reject this round.
+        connections = [("LED2.1", "3V3"), ("LED2.2", "GND")]
+    for pin, net in connections:
+        ops.append({"seq": seq, "op": "ensure_connection", "from": pin, "net": net})
+        seq += 1
+    return ops
+
+
+def _t1_template(snapshot: dict[str, Any], request: str, diagnosis: dict[str, Any] | None, round_no: int, changeset_id: str) -> dict[str, Any]:
+    baseline = _baseline(snapshot)
+    existing = _existing_refs(snapshot)
+    fix = _current_limit_fix(diagnosis)
+    # A negative demo for G10: a request that explicitly says the new parts are
+    # not assigned to any block must be rejected with E_ORPHAN_COMPONENT.
+    orphan_demo = any(token in request for token in ("不声明块", "不归属", "不声明所属块", "未声明块"))
+    operations = _component_ops({}, include_resistor=fix)
+    new_refs = [op["ref"] for op in operations if op.get("op") == "ensure_component" and op["ref"] not in existing]
+    block_updates: list[dict[str, Any]] = [] if orphan_demo else [{"block": "POWER_INDICATOR", "addMembers": new_refs}]
+    protected = [{"kind": "footprint", "ref": "J1"}] if "J1" in existing else []
+    allow: list[dict[str, Any]] = [{"ref": ref} for ref in new_refs] + [{"kind": "net"}]
+    postconditions: list[dict[str, Any]] = [
+        {"type": "bom_delta", "expect": {"add": len(new_refs), "remove": 0, "replace": 0}},
+        {"type": "intent_pass", "blocks": ["POWER_INDICATOR"]},
+        {"type": "regression_pass", "tests": list(T1_TESTS)},
+    ]
+    if protected:
+        postconditions.append({"type": "protected_unchanged"})
+    postconditions.append({"type": "diff_allowlist", "allow": allow})
+    doc = {
+        "schema": changeset.SCHEMA,
+        "changesetId": changeset_id or f"CS-T1-R{round_no}",
+        "round": round_no,
+        "request": request,
+        "baseline": baseline,
+        "preconditions": _base_preconditions(snapshot, baseline, operations),
+        "operations": operations,
+        "protectedObjects": protected,
+        "blockUpdates": block_updates,
+        "postconditions": postconditions,
+    }
+    return doc
+
+
+def _spec_defaults(spec: dict[str, Any], snapshot: dict[str, Any], request: str, round_no: int, changeset_id: str) -> dict[str, Any]:
+    existing = _existing_refs(snapshot)
+    baseline = _baseline(snapshot)
+    operations = copy.deepcopy(spec.get("operations") or [])
+    if not isinstance(operations, list) or not operations:
+        raise errors.EirError(
+            errors.E_INVALID_INPUT,
+            "plan spec needs a non-empty 'operations' list",
+            exit_code=errors.EXIT_INVALID_INPUT,
+        )
+    block_updates = copy.deepcopy(spec.get("blockUpdates") or [])
+    if "protectedObjects" in spec:
+        protected = copy.deepcopy(spec["protectedObjects"])
+    elif spec.get("protectFootprint") is False:
+        protected = []
+    elif "J1" in existing:
+        protected = [{"kind": "footprint", "ref": "J1"}]
+    else:
+        protected = []
+    preconditions = spec.get("preconditions")
+    if preconditions is None:
+        preconditions = _base_preconditions(snapshot, baseline, operations)
+
+    # Default postconditions are derived deterministically from operations.
+    new_refs = [
+        str(op["ref"])
+        for op in operations
+        if op.get("op") == "ensure_component" and str(op.get("ref")) not in existing
+    ]
+    removed = [str(op["ref"]) for op in operations if op.get("op") == "remove_component"]
+    replaced = [str(op["ref"]) for op in operations if op.get("op") == "replace_component"]
+    touched = sorted(
+        {
+            str(op.get("ref"))
+            for op in operations
+            if op.get("ref") and op.get("op") in ("remove_component", "set_property", "replace_component", "ensure_component")
+        }
+    )
+    postconditions = spec.get("postconditions")
+    if postconditions is None:
+        postconditions = [
+            {
+                "type": "bom_delta",
+                "expect": {
+                    "add": len(set(new_refs)),
+                    "remove": len(set(removed)),
+                    "replace": len(set(replaced)),
+                },
+            }
+        ]
+        if isinstance(snapshot.get("blocks"), dict):
+            postconditions.append({"type": "intent_pass"})
+        if protected:
+            postconditions.append({"type": "protected_unchanged"})
+        allow: list[dict[str, Any]] = [{"ref": ref} for ref in touched]
+        if touched:
+            allow.append({"kind": "net"})
+        postconditions.append({"type": "diff_allowlist", "allow": allow})
+
+    return {
+        "schema": changeset.SCHEMA,
+        "changesetId": changeset_id or spec.get("changesetId") or f"CS-PLAN-R{round_no}",
+        "round": round_no,
+        "request": request or spec.get("request") or "",
+        "baseline": baseline,
+        "preconditions": copy.deepcopy(preconditions),
+        "operations": operations,
+        "protectedObjects": protected,
+        "blockUpdates": block_updates,
+        "postconditions": copy.deepcopy(postconditions),
+    }
+
+
+def plan_changeset(
+    snapshot: dict[str, Any],
+    request: str,
+    *,
+    diagnosis: dict[str, Any] | None = None,
+    round_no: int = 1,
+    changeset_id: str | None = None,
+    spec: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build and validate a ``changeset/v1`` from a snapshot and request.
+
+    - With ``spec``: explicit operations/blockUpdates/postconditions; missing
+      gates are generated deterministically.
+    - Without ``spec``: built-in T1 two-round templates (round 1 omits the
+      series resistor; a ``current_limit`` diagnosis selects round 2).
+    """
+    if not isinstance(snapshot, dict):
+        raise errors.EirError(errors.E_INVALID_INPUT, "snapshot must be a JSON object", exit_code=errors.EXIT_INVALID_INPUT)
+    if not isinstance(round_no, int) or isinstance(round_no, bool) or round_no < 1:
+        raise errors.EirError(errors.E_INVALID_INPUT, "round must be an integer >= 1", exit_code=errors.EXIT_INVALID_INPUT)
+    request_text = str(request or "")
+    if spec is not None:
+        if not isinstance(spec, dict):
+            raise errors.EirError(errors.E_INVALID_INPUT, "plan spec must be a JSON object", exit_code=errors.EXIT_INVALID_INPUT)
+        doc = _spec_defaults(spec, snapshot, request_text, round_no, changeset_id or "")
+    else:
+        if not _is_t1_request(request_text):
+            raise errors.EirError(
+                errors.E_NOT_SUPPORTED,
+                "no built-in plan template matches this request; pass --spec <plan.json>",
+                exit_code=errors.EXIT_INVALID_INPUT,
+                detail={"request": request_text, "templates": ["t1-indicator"]},
+            )
+        doc = _t1_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
+    # validate schema + orphan rule / hashes before returning the document.
+    changeset.check_preconditions(doc, snapshot)
+    return doc
+
+
+def load_json_file(path: str | Path, what: str) -> dict[str, Any]:
+    file_path = Path(path).expanduser()
+    if not file_path.is_file():
+        raise errors.EirError(
+            errors.E_INVALID_INPUT,
+            f"{what} file not found: {file_path}",
+            exit_code=errors.EXIT_INVALID_INPUT,
+        )
+    try:
+        value = json.loads(file_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise errors.EirError(
+            errors.E_INVALID_INPUT,
+            f"invalid {what} JSON: {exc}",
+            exit_code=errors.EXIT_INVALID_INPUT,
+        ) from exc
+    if not isinstance(value, dict):
+        raise errors.EirError(
+            errors.E_INVALID_INPUT,
+            f"{what} must be a JSON object",
+            exit_code=errors.EXIT_INVALID_INPUT,
+        )
+    return value
+
+
+def changeset_hash(doc: dict[str, Any]) -> str:
+    return hash_canonical(doc)

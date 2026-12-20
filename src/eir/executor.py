@@ -29,6 +29,7 @@ from .adapter import AdapterError, LcedaCLI, resolve_project_index
 from .errors import (
     E_ADAPTER_UNAVAILABLE,
     E_BASELINE_DRIFT,
+    E_CONCURRENT_MODIFICATION,
     E_NETLIST_UNAVAILABLE,
     E_OPERATION_FAILED,
     E_PERSIST_FAILED,
@@ -48,7 +49,14 @@ from .snapshot import canonical_json, file_manifest, hash_canonical, raw_hash, r
 
 DEFAULT_LIBRARY_UUID = "0819f05c4eef4c71ace90d822a990e87"
 SUPPORTED_INJECTIONS: frozenset[str] = frozenset(
-    {"readback_mismatch", "persist_timeout", "rollback_fail", "netlist_export_fail"}
+    {
+        "readback_mismatch",
+        "persist_timeout",
+        "rollback_fail",
+        "netlist_export_fail",
+        "external_edit",
+        "external_edit_before",
+    }
 )
 
 
@@ -887,17 +895,67 @@ def _open_prepared_session(cli: LcedaCLI, index: Path) -> tuple[str, dict[str, A
     raise last_error
 
 
+class _ConcurrentEdit(Exception):
+    """Raised when a source-file change outside the editor's expected writes is seen."""
+
+    def __init__(self, changes: dict[str, Any]) -> None:
+        super().__init__("concurrent modification detected")
+        self.changes = changes
+
+
+def _concurrent_changes(
+    project_root: Path,
+    baseline_entries: list[dict[str, Any]],
+    schematic_name: str | None,
+) -> dict[str, Any]:
+    """Unexpected source-file changes relative to the pre-transaction manifest.
+
+    The editor's own writes are confined to the project index (``*.eprj3``) and
+    the active schematic folder (``sch/<schematicName>/*.esch2`` / ``.ecfg``).
+    Any new, removed, or modified source file outside that set is treated as an
+    external (human/other tool) edit.
+    """
+    baseline = {str(e["path"]): (int(e["size"]), str(e["sha256"])) for e in baseline_entries}
+    current = {str(e["path"]): (int(e["size"]), str(e["sha256"])) for e in file_manifest(project_root)}
+    prefix = f"sch/{schematic_name}/" if schematic_name else None
+
+    def editor_writable(path: str) -> bool:
+        if path.endswith(".eprj3"):
+            return True
+        if prefix and path.startswith(prefix) and path.endswith((".esch2", ".ecfg")):
+            return True
+        return False
+
+    new = sorted(path for path in current if path not in baseline)
+    removed = sorted(path for path in baseline if path not in current)
+    changed = sorted(
+        path
+        for path in current
+        if path in baseline and current[path] != baseline[path] and not editor_writable(path)
+    )
+    return {"new": new, "changed": changed, "removed": removed}
+
+
 def _execute_session_operations(
     cli: LcedaCLI,
     session_id: str,
     scope: dict[str, Any],
     changeset: dict[str, Any],
     *,
+    project_root: Path,
+    before_manifest: list[dict[str, Any]],
+    schematic_name: str | None,
     inject: str | None,
     op_results: list[dict[str, Any]],
     degraded: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Run all operations in order, then wait for persistence (or inject slow wait)."""
+    def check_concurrent() -> None:
+        changes = _concurrent_changes(project_root, before_manifest, schematic_name)
+        if changes["new"] or changes["changed"] or changes["removed"]:
+            raise _ConcurrentEdit(changes)
+
+    check_concurrent()
     for op in sorted(changeset["operations"], key=lambda item: item["seq"]):
         script = build_op_script(scope, op)
         result = cli.invoke(session_id, script, timeout_ms=180_000)
@@ -930,6 +988,10 @@ def _execute_session_operations(
                 exit_code=EXIT_FAIL,
                 detail={"injected": "readback_mismatch", "seq": op["seq"]},
             )
+        if inject == "external_edit" and len(op_results) == 1:
+            marker = project_root / "external-edit.marker"
+            marker.write_text("injected external edit during apply\n", encoding="utf-8")
+        check_concurrent()
     if inject == "persist_timeout":
         degraded.append(
             {
@@ -1032,6 +1094,10 @@ def apply_transaction(
     updated_blocks = changeset_mod.apply_block_updates(
         before.get("blocks"), changeset.get("blockUpdates") or []
     )
+    before_manifest = file_manifest(project_root)
+    schematic_name = (before.get("schematic") or {}).get("name")
+    baseline_project_id = str(changeset["baseline"].get("projectId"))
+    snapshot_project_id = str((before.get("project") or {}).get("projectId"))
 
     if inject == "netlist_export_fail":
         raise EirError(
@@ -1058,10 +1124,34 @@ def apply_transaction(
             detail={"stage": "backup", "backupDir": str(backup_dir)},
         ) from exc
 
+    # External edit after baseline snapshot but before the first write: zero
+    # writes, never overwrite the human change, and do not enter the editor.
+    if inject == "external_edit_before":
+        marker = project_root / "external-edit.marker"
+        marker.write_text("injected external edit before apply\n", encoding="utf-8")
+    if raw_hash(project_root) != before["hashes"]["raw"]:
+        try:
+            shutil.rmtree(backup_dir)
+        except OSError:
+            pass
+        raise EirError(
+            E_BASELINE_DRIFT,
+            "project changed on disk after the baseline snapshot; zero writes performed",
+            exit_code=EXIT_INVALID_INPUT,
+            detail={
+                "stage": "pre_write",
+                "expected": before["hashes"]["raw"],
+                "actual": raw_hash(project_root),
+                "injected": "external_edit_before" if inject == "external_edit_before" else None,
+                "writes": 0,
+            },
+        )
+
     op_results: list[dict[str, Any]] = []
     persist_info: dict[str, Any] = {}
     degraded: list[dict[str, Any]] = []
     failure: EirError | None = None
+    concurrent_error: EirError | None = None
 
     session_id: str | None = None
     try:
@@ -1081,9 +1171,26 @@ def apply_transaction(
             session_id,
             scope,
             changeset,
+            project_root=project_root,
+            before_manifest=before_manifest,
+            schematic_name=schematic_name,
             inject=inject,
             op_results=op_results,
             degraded=degraded,
+        )
+    except _ConcurrentEdit as exc:
+        concurrent_error = EirError(
+            E_CONCURRENT_MODIFICATION,
+            "external modification detected during apply; aborted without automatic rollback to preserve the edit",
+            exit_code=EXIT_FAIL,
+            detail={
+                "terminal": "concurrent_modification",
+                "rolledBack": False,
+                "backupDir": str(backup_dir),
+                "externalChanges": exc.changes,
+                "operationsExecuted": op_results,
+                "injected": "external_edit" if inject == "external_edit" else None,
+            },
         )
     except EirError as exc:
         failure = exc
@@ -1100,6 +1207,10 @@ def apply_transaction(
             # Give the editor a moment to release the local folder project.
             time.sleep(1.0)
 
+    if concurrent_error is not None:
+        # Deliberately do NOT restore from backup: that could overwrite the
+        # external edit.  Backup stays on disk for manual recovery.
+        raise concurrent_error
     if failure is not None:
         _rollback_or_raise(project_root, backup_dir, failure, op_results, before, inject)
 
@@ -1174,6 +1285,7 @@ def apply_transaction(
         "round": changeset["round"],
         "request": changeset.get("request"),
         "project": before.get("project"),
+        "baselineProjectIdMatches": baseline_project_id == snapshot_project_id,
         "operations": op_results,
         "persist": persist_info,
         "proofs": {

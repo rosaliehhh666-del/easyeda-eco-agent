@@ -508,13 +508,11 @@ def check_preconditions(
 
     baseline = changeset["baseline"]
     hashes = snapshot.get("hashes") or {}
-    project = snapshot.get("project") or {}
-    snapshot_pid = project.get("projectId")
-    if snapshot_pid is not None and str(baseline["projectId"]) != str(snapshot_pid):
-        raise _drift(
-            "baseline projectId does not match the project snapshot",
-            {"expected": baseline["projectId"], "actual": snapshot_pid},
-        )
+    # ``baseline.projectId`` is kept for traceability only: for local folder
+    # projects the editor derives projectId from the absolute path, so copied /
+    # cloned projects have the same content hashes but a different projectId.
+    # Content identity is proven by the four hashes below; do not reject a
+    # portable changeset solely because its path-derived id changed.
     mismatched: dict[str, Any] = {}
     for key in HASH_KEYS:
         actual = hashes.get(key)

@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` / `snapshot` / `apply` / `intent lint|run` / `regression run` 已实跑**（M1 W1–W2：快照四哈希两次一致；基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、去 C2 反例 RG-LDO FAIL；`apply` 在副本完成 6-op 事务提交、no-op 重放、失败回滚、漂移拦截、故障注入与 `replace`/`ensure_net_label`/`disconnect_pin`，**78 项单测通过**；`plan/verify/loop/replay/golden/matrix/export` 仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14/15/16/17）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` / `snapshot` / `plan` / `apply` / `intent lint|run|test` / `regression run` / `loop` / `replay` 已实跑**（M1 W1–W3：基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2` r1 `current_limit` 拦截回滚 → r2 提交，轨迹 replay 一致；`external_edit_before` 零写入 `E_BASELINE_DRIFT`、写入期间 `external_edit` → `E_CONCURRENT_MODIFICATION` 不回滚；`baseline.projectId` 改为仅追溯，变更单可跨路径/克隆重放；**99 项单测通过**；`verify/golden/matrix/export` 仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14/15/16/17）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -134,29 +134,26 @@ eir doctor --out capabilities.json   # 校验客户端版本、桥接状态、�
 ## 运行
 
 ```bash
-# 闭环：一句话进去，自己循环到通过
-eir loop --project cases/_baseline/board \
-         --blocks cases/_baseline/blocks.yaml \
-         --request "$(cat cases/t1-indicator/request.md)" \
-         --max-iters 5 --out cases/t1-indicator/out
+# 一键跑 T1（在临时副本上 loop + 重置同路径后 replay；不会改仓库内基线）
+python cases/t1-indicator/run.py
+python cases/t1-indicator/run.py --out /tmp/t1-artifacts   # 可选：保留轨迹/报告
 
-# 逐轮复现收敛轨迹（无需模型与 API Key）
-eir replay --trajectory cases/t1-indicator/out/trajectory.json
-
-# 已可运行：只读快照、事务应用、意图断言与硬件回归
-eir snapshot --project cases/_baseline/board --blocks cases/_baseline/blocks.yaml --out snap.json
-eir apply --project cases/_baseline/board --changeset changeset.json \
-          --blocks cases/_baseline/blocks.yaml --suite cases/_baseline/tests.yaml \
-          --out transaction.json
+# 单独运行（请对基线副本操作，不要直接改 cases/_baseline/board）
+eir snapshot --project <copy> --blocks cases/_baseline/blocks.yaml --out snap.json
+eir plan --snapshot snap.json --request "在 3V3 上加一个电源指示灯。" --out changeset.json
+eir apply --project <copy> --changeset changeset.json \
+          --blocks cases/_baseline/blocks.yaml --suite cases/_baseline/tests.yaml --out tx.json
+eir loop --project <clean-copy> --blocks cases/_baseline/blocks.yaml \
+         --suite cases/_baseline/tests.yaml --request-file cases/t1-indicator/request.md \
+         --max-iters 5 --out <out-dir>
+eir replay --project <reset-clean-copy> --trajectory <out-dir>/trajectory.json --out replay.json
 eir intent lint --snapshot snap.json --blocks cases/_baseline/blocks.yaml
 eir intent run  --snapshot snap.json --blocks cases/_baseline/blocks.yaml
+eir intent test --suite cases/intent/ --format md
 eir regression run --suite cases/_baseline/tests.yaml --after snap.json
 
-# 断言套件（I1–I6 正反例样本，待建）
-eir intent test --suite cases/intent/ --format md
-
-# 验收表自检
-python -m eir.selftest --project cases/_baseline/board --all
+# 验收表自检（占位，待实现）
+python -m eir.selftest --project <copy> --all
 ```
 
 退出码：`0=PASS`　`1=FAIL`　`2=BLOCKED`　`3=INVALID_INPUT`　`4=ROLLBACK_FAILED`（回滚失败为独立终态）。
@@ -165,8 +162,8 @@ python -m eir.selftest --project cases/_baseline/board --all
 
 | 案例 | 输入 | 预期 |
 |---|---|---|
-| **T1** 模糊需求引发纠错 | 「在 3V3 上加一个电源指示灯」（**不提限流电阻**） | r1：`POWER_INDICATOR.current_limit` FAIL（`no_bypass_path`）→ r2：补 1k 电阻 → PASS；BOM `+2/-0/~0`；`semantic_hash` 变化 ⊆ `diff_allowlist` |
-| **I1–I6** 断言套件 | 6 种断言类型的正例 / 反例各一 | 正例 PASS、反例 FAIL 且由该类型给出；检出率 100% |
+| **T1** 模糊需求引发纠错（已实跑） | 「在 3V3 上加一个电源指示灯」（**不提限流电阻**） | r1：`POWER_INDICATOR.current_limit` FAIL（`no_bypass_path`）→ 回滚；r2：自动补 1k 电阻 → COMMITTED；`rounds=2`，replay r1 诊断哈希一致、r2 semantic/postconditions 一致 |
+| **I1–I6** 断言套件（已实跑） | `cases/intent/suite.yaml` 12 条内联夹具 | 12/12 correct、6/6 类型覆盖；正例 PASS、反例由本类型判 FAIL |
 | **N1** 回归反例 | 人为破坏 LDO 输出电容 | `RG-LDO` 必须 FAIL（防假测试） |
 | **E3** 事务回滚 | 注入非法 changeset | `rolled_back=true`，`restored.raw_hash == before.raw_hash` |
 | **E4** 不收敛即停 | 「把指示灯接到不存在的 12V 域」 | 3 次后停止、回滚、报阻塞断言，退出码 1 |
@@ -236,15 +233,21 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] 本地文件夹 `.eprj3` 工程探测（门 0）：生成、headless 打开、`add` 落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致（`docs/07` API-10/11/12）
 - [x] `src/eir/` 骨架（M1 W1）：`pyproject.toml` + CLI 入口 + adapter + 模块占位
 - [x] `eir snapshot`：读器件/引脚/网络、四哈希（raw / semantic / intent / protected）、端点集合网络身份；两次运行四哈希一致
-- [x] 断言/回归引擎：`graph`（kind/pin_role/路径）、`blocks.lint_blocks`、6 类断言 + `all`/`any`、`diff_allowlist`、`regression`；50 项单测通过（`tests/test_assertions.py` 24 项）
+- [x] 断言/回归引擎：`graph`（kind/pin_role/路径）、`blocks.lint_blocks`、6 类断言 + `all`/`any`、`diff_allowlist`、`regression`（`tests/test_assertions.py` 24 项；当时总计 50 项，现全仓 99 项）
 - [x] `changeset/v1` 校验 + 前置条件 + `blockUpdates` + `protected_state`：`src/eir/changeset.py`
-- [x] 事务执行器 `src/eir/executor.py` + `eir apply`：备份/恢复逐字节一致、逐条写入读回、落盘等待、后置条件复验、失败回滚、`readback_mismatch`/`persist_timeout`/`rollback_fail` 注入；真实副本 6-op T1-R2 COMMITTED、no-op 重放哈希不变、运行期失败回滚、`E_BASELINE_DRIFT` 零写入（`docs/07` API-18）；全仓 78 项单测通过
-- [ ] `eir plan` / `verify` / `loop` / `replay` / `golden` / `matrix` / `export`（仍为 `E_NOT_IMPLEMENTED` 占位，M1–M3）
+- [x] 事务执行器 `src/eir/executor.py` + `eir apply`：备份/恢复逐字节一致、逐条写入读回、落盘等待、后置条件复验、失败回滚、`readback_mismatch`/`persist_timeout`/`rollback_fail`/`external_edit`/`external_edit_before` 注入；真实副本 6-op T1-R2 COMMITTED、no-op 重放哈希不变、运行期失败回滚、`E_BASELINE_DRIFT` 零写入、并发修改 `E_CONCURRENT_MODIFICATION` 不回滚（`docs/07` API-18/19）
+- [x] `eir plan` + `planner.py`：T1 两轮模板与显式 `--spec`；孤儿器件 `E_ORPHAN_COMPONENT` 拒绝；`eir loop`/`eir replay`：有界收敛、结构化诊断回喂、失败数单调/同签名/闭包限制、退出前基线恢复（`docs/07` API-19）
+- [x] `eir intent test --suite cases/intent`：6 类断言 × 正/反例共 12 条夹具，12/12 PASS
+- [x] `cases/t1-indicator/`：`request.md` + `run.py`/`run.sh`（临时副本 T1 loop + 同路径重置 replay）
+- [x] 并发人工修改检测：写前 raw 漂移零写入；写入期间意外文件变化中止且不覆盖人工改动、保留备份
+- [ ] `verify` / `golden` / `matrix` / `export`（仍为 `E_NOT_IMPLEMENTED` 占位，M2–M4）
+- [ ] T2/T3、N1 脚本化、E1–E7/F1–F6 全量脚本、selftest（M2）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
 - [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
 - [x] `cases/_baseline/blocks.yaml`：4 个功能块 / 8 个 require（`path_matches`、`no_bypass_path`、`nets_not_equivalent`、`all`）；`eir snapshot --blocks` 两次一致，intent `sha256:42593038…`（`docs/07` API-16）
 - [x] `cases/_baseline/tests.yaml`：`RG-LDO` / `RG-PROTECT` / `RG-INDICATOR` / `RG-TESTPOINT`；`intent lint` 0 error/0 warning、`intent run` 8/8 PASS、`regression run` 4/4 PASS、N1 去 C2 反例 `RG-LDO` FAIL（`docs/07` API-17）
-- [ ] T1 闭环 + I1–I6 断言套件样本（6 类正反例）+ 故障注入（M1–M2）
+- [x] T1 闭环 + I1–I6 断言套件样本 + 基础故障注入（读回/落盘/回滚/外部修改；M1–M2 提前）
+- [ ] 其余故障注入 F3（网表运行中失败）/F4 后置已覆盖/F6 越权闭环脚本、T2/T3（M2）
 - [ ] 多模型矩阵（≥2 家底线，冲 3 家；M4）
 - [ ] 演示视频（M4）
 - [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）
