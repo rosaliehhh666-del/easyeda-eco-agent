@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` 与 `eir snapshot` 已实跑**（M1 W1：快照四哈希连续两次一致，25 项单测通过；`plan/apply/verify/loop` 等仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 基线电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning，`docs/07` API-14/15；`cases/_baseline/blocks.yaml` 已建并跑通带意图快照，`tests.yaml` 待创建）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` / `snapshot` / `intent lint|run` / `regression run` 已实跑**（M1 W1–W2：快照四哈希两次一致，基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、去 C2 反例 RG-LDO FAIL，50 项单测通过；`plan/apply/verify/loop` 等仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14/15/16/17）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -143,7 +143,12 @@ eir loop --project cases/_baseline/board \
 # 逐轮复现收敛轨迹（无需模型与 API Key）
 eir replay --trajectory cases/t1-indicator/out/trajectory.json
 
-# 断言套件（6 种类型正反例）
+# 已可运行：意图断言（blocks/v1 对快照）与硬件回归套件（regression/v1）
+eir intent lint --snapshot snap.json --blocks cases/_baseline/blocks.yaml
+eir intent run  --snapshot snap.json --blocks cases/_baseline/blocks.yaml
+eir regression run --suite cases/_baseline/tests.yaml --after snap.json
+
+# 断言套件（I1–I6 正反例样本，待建）
 eir intent test --suite cases/intent/ --format md
 
 # 验收表自检
@@ -226,13 +231,14 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] 客户端 4.1.128 升级与 CLI 链路验证（M0，用 555 练习实跑）
 - [x] 本地文件夹 `.eprj3` 工程探测（门 0）：生成、headless 打开、`add` 落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致（`docs/07` API-10/11/12）
 - [x] `src/eir/` 骨架（M1 W1）：`pyproject.toml` + CLI 入口 + adapter + 模块占位
-- [x] `eir snapshot`：读器件/引脚/网络、四哈希（raw / semantic / intent / protected）、端点集合网络身份；wire 探针两次运行四哈希一致，25 项单测通过
+- [x] `eir snapshot`：读器件/引脚/网络、四哈希（raw / semantic / intent / protected）、端点集合网络身份；两次运行四哈希一致
+- [x] 断言/回归引擎：`graph`（kind/pin_role/路径）、`blocks.lint_blocks`、6 类断言 + `all`/`any`、`diff_allowlist`、`regression`；50 项单测通过（`tests/test_assertions.py` 24 项）
 - [ ] `eir plan` / `apply` / `verify` / `loop` 等（M1–M3）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
 - [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
 - [x] `cases/_baseline/blocks.yaml`：4 个功能块 / 8 个 require（`path_matches`、`no_bypass_path`、`nets_not_equivalent`、`all`）；`eir snapshot --blocks` 两次一致，intent `sha256:42593038…`（`docs/07` API-16）
-- [ ] `cases/_baseline/tests.yaml`（回归断言：`RG-LDO` / `RG-TESTPOINT` / `RG-PROTECT` 等）
-- [ ] T1 收敛 + 断言套件 + 回归反例 + 故障注入（M1–M2）
+- [x] `cases/_baseline/tests.yaml`：`RG-LDO` / `RG-PROTECT` / `RG-INDICATOR` / `RG-TESTPOINT`；`intent lint` 0 error/0 warning、`intent run` 8/8 PASS、`regression run` 4/4 PASS、N1 去 C2 反例 `RG-LDO` FAIL（`docs/07` API-17）
+- [ ] T1 闭环 + I1–I6 断言套件样本（6 类正反例）+ 故障注入（M1–M2）
 - [ ] 多模型矩阵（≥2 家底线，冲 3 家；M4）
 - [ ] 演示视频（M4）
 - [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）

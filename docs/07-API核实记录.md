@@ -514,3 +514,49 @@ python -m eir snapshot --project cases/_baseline/board --blocks cases/_baseline/
 - 现象：`--project cases/_baseline/board` 时 `lceda-pro open --path` 收到相对路径（`cases\_baseline\board\board.eprj3`，会话记录可见），工程树 16 s 内不就绪，两次都报 `E_SNAPSHOT_FAILED: E_TREE_NOT_READY`；绝对路径则正常。
 - 根因：`adapter.resolve_project_index()` 对目录返回 `hits[0]`（相对路径原样返回）。修复：`Path(project).expanduser().resolve()`，返回绝对 index 路径。
 - 回归：`tests/test_snapshot.py` 新增 `RelativeProjectPathTest`（相对目录/相对 index 均解析为绝对路径）；总单测 **26 项通过**；修复后相对路径 `eir snapshot --blocks` 两次成功。
+
+---
+
+## API-17 · blocks/v1 断言引擎 + 基线 `tests.yaml` 回归实测（2026-12-20）
+
+**① 冻结的判定语义（`src/eir/graph.py` / `assertions.py` / `blocks.py` / `diff.py`）**
+
+- 器件 `kind`：位号前缀优先（`R/C/L/D/Q/U/J/CN/BZ/BEEP/TP/F/SW/Y/X`，`LED` 先于 `L`；兜底按 `lcscPartName`/`deviceName`/`MPN` 关键词）；不看坐标/阻值/容值。
+- `pin_role`：`A`/`+`→anode，`K`/`-`→cathode，`B`→base，`C`→collector，`E`→emitter，`G/D/S`→gate/drain/source；`pin_role` 约束路径的**进入引脚**。
+- `path_matches`：在 scope（有 block = 仅 `members`；无 block = 整份快照）内，从 `from` 到 `to` 的简单路径，其元件序列必须**恰好等于** `through` 列表（不允许夹带未列元件）。因此 `input_cap` 是“5V–GND 直接有电容”，不会被 `5V→U1→3V3→C2` 误满足；`through` 省略 = 任意路径。
+- `no_bypass_path`：枚举 scope 内 `from→to` 全部简单路径，每条都必须按序涵盖 `must_pass_through`（子序列）；任一路径绕过→FAIL（`evidence.violating_path`）；零路径→FAIL；枚举截断（>500 条）且未发现违规→SKIP（不静默 PASS）。
+- `pin_connected`：`pin`（`REF.PIN`）→ net identity，与 `net`/`port`/`identity` 目标 identity 比较；pin 不存在 / 未连 / 目标不可解析→FAIL。
+- `net_equivalent` / `nets_not_equivalent`：两侧表达式解析为端点集合 identity 后比较（显示名无关）；任一侧不可解析→FAIL。
+- `diff_allowlist`：比较 before/after 快照（元件按 `ref` + device/symbol/footprint/value/MPN/Supplier Part/pinNumbers；网络按端点集合 identity）；每个 diff 对象必须被 `allow` 覆盖。`allow` 条目：`{ref: X}`、`{endpoints: [...]}`（或 `{net: [...]}`）、`{kind: component}` / `{kind: net}`（通配该类）；缺 `before` → SKIP（`capability: diff.before`）。
+- 组合器与能力门：`all` 任一 FAIL→FAIL，否则任一 SKIP→SKIP；`any` 任一 PASS→PASS，否则任一 SKIP→SKIP；断言带 `capability` 且状态 ≠ `available` → SKIP（不降级 PASS）。
+
+**② `blocks.lint_blocks`（基线 `blocks.yaml` 0 error / 0 warning）**
+
+检查：block id 唯一、members 非空且在快照存在、块内/跨块重复成员、端口 id 唯一且 `net` 能在快照网络标签解析、require id 块内唯一、六类断言及 `all`/`any` 结构、`port`/`pin`/`net`/`identity` 表达式可解析、选择器 `ref` 必须属该块成员、`pin_role` 合法、`diff_allowlist` 条目形状。错误码：`E_BLOCKS_EMPTY` / `E_BLOCK_ID_DUP` / `E_BLOCK_NO_MEMBERS` / `E_MEMBER_UNKNOWN` / `E_MEMBER_DUP` / `E_MEMBER_CROSS_BLOCK_DUP` / `E_PORT_INVALID` / `E_PORT_ID_DUP` / `E_PORT_UNRESOLVED` / `E_REQUIRE_ID_DUP` / `E_ASSERT_UNKNOWN_TYPE` / `E_ASSERT_INVALID` / `E_ASSERT_PORT_UNKNOWN` / `E_ASSERT_PIN_UNKNOWN` / `E_ASSERT_PIN_UNCONNECTED` / `E_ASSERT_NET_UNKNOWN` / `E_ASSERT_REF_NOT_MEMBER` / `E_ASSERT_PIN_ROLE_UNKNOWN`；warning：`W_BLOCK_NO_INTENT` / `W_PORT_NO_ROLE` / `W_ASSERT_KIND_UNKNOWN`。实跑 `eir intent lint` 基线：`ok=true`、errors 0、warnings 0。
+
+**③ 基线 `cases/_baseline/tests.yaml`（regression/v1，4 个测试）**
+
+| id | 检查内容 |
+|---|---|
+| `RG-LDO` | `5V`≠`3V3`；U1.3=5V、U1.1=GND、U1.2/U1.4=3V3；`path_matches` 5V–GND 经 C1、3V3–GND 经 C2、3V3–GND 经 C3 |
+| `RG-PROTECT` | J1.1=VBUS_IN、J1.2=GND；D1 跨 VBUS_IN–GND；F1 串 VBUS_IN–5V；VBUS_IN≠GND、5V≠GND |
+| `RG-INDICATOR` | 3V3→R1→LED1(进入脚 anode)→GND；R1.2=3V3、LED1.1=LED_A、LED1.2=GND |
+| `RG-TESTPOINT` | `require_components: [TP1, TP2, TP3]`；TP1.1=5V、TP2.1=3V3（TP3 不锁网络，兼容 T2 删除驱动块后的单端处理） |
+
+套件结构：`require_components` / `require_nets`（可选存在性检查）+ `assert`（六类断言/组合器）；任一 FAIL 整轮 FAIL。`load_suite` 拒绝空测试列表、缺 id、重复 id、无任何检查项的条目。
+
+**④ 实跑（真实基线快照：16 器件 / 36 引脚 / 8 网络）**
+
+- `python -m eir intent lint --snapshot … --blocks cases/_baseline/blocks.yaml` → exit 0，errors 0 / warnings 0。
+- `python -m eir intent run --snapshot … --blocks …` → exit 0，**total 8 / pass 8 / fail 0 / skip 0**（`POWER_INPUT.esd_protection`、`LDO_RAIL.no_reverse/input_cap/output_cap`、`POWER_INDICATOR.current_limit/polarity`、`BUZZER_DRIVER.base_resistor/flyback_diode`）；输出含 `compiled`（端口 net→identity、members ref→kind）。
+- `python -m eir regression run --suite cases/_baseline/tests.yaml --after …` → exit 0，**total 4 / pass 4 / fail 0 / skip 0**。
+- **N1 反例**：从快照移除 C2（及其引脚）再跑同一套件 → exit 1，`RG-LDO` **FAIL**（`path_matches C2` 无路径），其余 3 条 PASS。
+- 单测：新增 `tests/test_assertions.py` **24 项**（graph/kind/pin_role、六类断言正反例、组合器三态、能力门、lint、compile、`evaluate_blocks`、regression、CLI）；全仓 **50 项通过**。
+
+**⑤ CLI（替换原 `intent` / `regression` 占位）**
+
+- `eir intent lint --snapshot <snap.json> --blocks <blocks.yaml> [--out]` → 0 无 error / 1 有 error / 3 输入非法
+- `eir intent run --snapshot <snap.json> --blocks <blocks.yaml> [--out]` → 0 PASS / 1 FAIL / 2 SKIP
+- `eir regression run --suite <tests.yaml> --after <snap.json> [--before <snap.json>] [--out]` → 0 PASS / 1 FAIL / 2 SKIP
+
+**⑥ 尚未实现（保持占位）**：`eir intent test --suite cases/intent/`（I1–I6 正反例夹具与 G9）、`plan/apply/verify/loop/replay/golden/matrix/export`。

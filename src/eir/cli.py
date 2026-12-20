@@ -1,8 +1,8 @@
 """``eir`` command line entry point.
 
-Implemented (M1 W1): ``doctor`` and ``snapshot``. Every other command from
-``docs/02-验收表.md`` is registered as an explicit ``E_NOT_IMPLEMENTED`` stub
-so callers get a machine-readable answer instead of an obscure argparse error.
+Implemented: ``doctor``, ``snapshot``, ``intent lint|run``, ``regression run``.
+Every other command from ``docs/02-验收表.md`` is registered as an explicit
+``E_NOT_IMPLEMENTED`` stub so callers get a machine-readable answer.
 """
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, snapshot
+from . import __version__, assertions, regression, snapshot
+from . import blocks as blocks_mod
 from .adapter import (
     MIN_CLIENT_VERSION,
     AdapterError,
@@ -41,8 +42,6 @@ _STUB_COMMANDS: dict[str, str] = {
     "verify": "assertions + global rules + regression + diff (docs/03 §4)",
     "loop": "bounded convergence controller (docs/03 §6)",
     "replay": "replay a recorded trajectory without a model",
-    "intent": "compile/run blocks/v1 assertions",
-    "regression": "run a hardware regression suite",
     "golden": "golden test: read -> write back unchanged -> semantic_hash unchanged",
     "matrix": "multi-model compatibility matrix",
     "export": "export BOM / manufacture data",
@@ -160,6 +159,119 @@ def _cmd_snapshot(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _load_snapshot_file(path: str) -> dict:
+    file_path = Path(path).expanduser()
+    if not file_path.is_file():
+        raise EirError(E_INVALID_INPUT, f"snapshot file not found: {file_path}", exit_code=EXIT_INVALID_INPUT)
+    try:
+        data = json.loads(file_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 - surface a machine-readable input error
+        raise EirError(E_INVALID_INPUT, f"invalid snapshot JSON: {exc}", exit_code=EXIT_INVALID_INPUT) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("components"), list) or not isinstance(data.get("pins"), list):
+        raise EirError(
+            E_INVALID_INPUT,
+            "snapshot JSON must be an object with 'components' and 'pins' lists",
+            exit_code=EXIT_INVALID_INPUT,
+        )
+    return data
+
+
+def _load_blocks_file(path: str) -> dict:
+    try:
+        return blocks_mod.load_blocks(path)
+    except (FileNotFoundError, ValueError) as exc:
+        raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+
+
+def _load_suite_file(path: str) -> dict:
+    try:
+        return regression.load_suite(path)
+    except (FileNotFoundError, ValueError) as exc:
+        raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+
+
+def _write_json_out(path: str | None, payload: dict) -> None:
+    if not path:
+        return
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _state_exit_code(state: str) -> int:
+    if state == assertions.PASS:
+        return EXIT_OK
+    if state == assertions.SKIP:
+        return EXIT_BLOCKED
+    return EXIT_FAIL
+
+
+def _cmd_intent_lint(args: argparse.Namespace) -> int:
+    snap = _load_snapshot_file(args.snapshot)
+    blocks = _load_blocks_file(args.blocks)
+    issues = blocks_mod.lint_blocks(blocks, snap)
+    ok = blocks_mod.lint_ok(issues)
+    payload = {
+        "ok": ok,
+        "summary": {
+            "errors": sum(1 for i in issues if i.get("severity") == "error"),
+            "warnings": sum(1 for i in issues if i.get("severity") == "warning"),
+        },
+        "issues": issues,
+    }
+    _write_json_out(args.out, payload)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return EXIT_OK if ok else EXIT_FAIL
+
+
+def _cmd_intent_test_stub(args: argparse.Namespace) -> int:
+    """Reserved CLI surface for the I1-I6 fixture suite (docs/02 G9)."""
+    return _cmd_stub(argparse.Namespace(command="intent test"))
+
+
+def _cmd_intent_run(args: argparse.Namespace) -> int:
+    snap = _load_snapshot_file(args.snapshot)
+    blocks = _load_blocks_file(args.blocks)
+    issues = blocks_mod.lint_blocks(blocks, snap)
+    ok = blocks_mod.lint_ok(issues)
+    lint_report = {
+        "ok": ok,
+        "summary": {
+            "errors": sum(1 for i in issues if i.get("severity") == "error"),
+            "warnings": sum(1 for i in issues if i.get("severity") == "warning"),
+        },
+        "issues": issues,
+    }
+    if not ok:
+        payload = {"ok": False, "state": "FAIL", "reason": "blocks lint failed", "lint": lint_report, "results": []}
+        _write_json_out(args.out, payload)
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return EXIT_FAIL
+    report = assertions.evaluate_blocks(blocks, snap)
+    payload = {
+        "ok": report["passed"],
+        "state": report["state"],
+        "summary": report["summary"],
+        "lint": lint_report,
+        "compiled": assertions.compile_assertions(blocks, snap),
+        "results": report["results"],
+    }
+    _write_json_out(args.out, payload)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return _state_exit_code(report["state"])
+
+
+def _cmd_regression_run(args: argparse.Namespace) -> int:
+    after = _load_snapshot_file(args.after)
+    before = _load_snapshot_file(args.before) if args.before else None
+    suite = _load_suite_file(args.suite)
+    report = regression.run_regression(suite, after, before=before)
+    payload = {"ok": report["passed"], **report}
+    _write_json_out(args.out, payload)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return _state_exit_code(report["state"])
+
+
 def _cmd_stub(args: argparse.Namespace) -> int:
     payload = {
         "ok": False,
@@ -194,6 +306,35 @@ def build_parser() -> argparse.ArgumentParser:
     snap.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
     snap.add_argument("--out", help="write snapshot JSON to this path")
     snap.set_defaults(func=_cmd_snapshot)
+
+    intent = sub.add_parser("intent", help="blocks/v1 lint and assertion evaluation")
+    intent_sub = intent.add_subparsers(dest="intent_command", metavar="<lint|run>")
+    intent_sub.required = True
+    intent_lint = intent_sub.add_parser("lint", help="lint blocks.yaml against a snapshot JSON")
+    intent_lint.add_argument("--snapshot", required=True, help="snapshot JSON from 'eir snapshot'")
+    intent_lint.add_argument("--blocks", required=True, help="blocks.yaml (blocks/v1)")
+    intent_lint.add_argument("--out", help="write JSON report to this path")
+    intent_lint.set_defaults(func=_cmd_intent_lint)
+    intent_run = intent_sub.add_parser("run", help="evaluate every blocks/v1 requires against a snapshot JSON")
+    intent_run.add_argument("--snapshot", required=True, help="snapshot JSON from 'eir snapshot'")
+    intent_run.add_argument("--blocks", required=True, help="blocks.yaml (blocks/v1)")
+    intent_run.add_argument("--out", help="write JSON report to this path")
+    intent_run.set_defaults(func=_cmd_intent_run)
+    intent_test = intent_sub.add_parser("test", help="run the I1-I6 assertion fixture suite (reserved; cases/intent/ pending)")
+    intent_test.add_argument("--suite", help="fixture suite directory (cases/intent/)")
+    intent_test.add_argument("--format", choices=("json", "md"), default="json")
+    intent_test.add_argument("--out", help="write report to this path")
+    intent_test.set_defaults(func=_cmd_intent_test_stub)
+
+    reg = sub.add_parser("regression", help="hardware regression suite")
+    reg_sub = reg.add_subparsers(dest="regression_command", metavar="<run>")
+    reg_sub.required = True
+    reg_run = reg_sub.add_parser("run", help="run a regression suite against a snapshot JSON")
+    reg_run.add_argument("--suite", required=True, help="tests.yaml regression suite")
+    reg_run.add_argument("--after", required=True, help="snapshot JSON after the change")
+    reg_run.add_argument("--before", help="optional snapshot JSON before the change (for diff_allowlist)")
+    reg_run.add_argument("--out", help="write JSON report to this path")
+    reg_run.set_defaults(func=_cmd_regression_run)
 
     for name, description in _STUB_COMMANDS.items():
         stub = sub.add_parser(name, help=description, description=description)

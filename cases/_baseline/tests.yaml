@@ -1,0 +1,48 @@
+# 基线板回归断言套件（regression/v1）
+# 用法：eir regression run --suite cases/_baseline/tests.yaml --after snapshot.json
+# 语义：每条断言在整份 snapshot 上求值（block=None）；path_matches 的 through 为精确元件序列；
+#       任一测试 FAIL -> 整体 FAIL（用于删除功能块后验证“其余功能未被破坏”）。
+version: 1
+suite: baseline-regression
+
+tests:
+  - id: RG-LDO
+    description: "LDO 3V3 稳压轨、输入/输出电容与 U1 引脚连接仍成立（N1 反例应在此 FAIL）"
+    assert:
+      all:
+        - { type: nets_not_equivalent, a: { net: 5V }, b: { net: 3V3 } }   # 无 LDO 输出对输入短路
+        - { type: pin_connected, pin: "U1.3", net: "5V" }                   # VIN
+        - { type: pin_connected, pin: "U1.1", net: "GND" }                  # ADJ/GND
+        - { type: pin_connected, pin: "U1.2", net: "3V3" }                  # VOUT
+        - { type: pin_connected, pin: "U1.4", net: "3V3" }                  # VOUT tab
+        - { type: path_matches, from: { net: 5V }, to: { net: GND }, through: [{ ref: C1 }] }    # 输入 10uF
+        - { type: path_matches, from: { net: 3V3 }, to: { net: GND }, through: [{ ref: C2 }] }   # 输出 10uF
+        - { type: path_matches, from: { net: 3V3 }, to: { net: GND }, through: [{ ref: C3 }] }   # 输出 100nF
+
+  - id: RG-PROTECT
+    description: "USB 入口、PTC 与 TVS 保护仍在；VBUS_IN / 5V / GND 未被短接"
+    assert:
+      all:
+        - { type: pin_connected, pin: "J1.1", net: "VBUS_IN" }
+        - { type: pin_connected, pin: "J1.2", net: "GND" }
+        - { type: path_matches, from: { net: VBUS_IN }, to: { net: GND }, through: [{ ref: D1 }] }  # TVS 跨输入–地
+        - { type: path_matches, from: { net: VBUS_IN }, to: { net: 5V }, through: [{ ref: F1 }] }    # PTC 串在入口
+        - { type: nets_not_equivalent, a: { net: VBUS_IN }, b: { net: GND } }
+        - { type: nets_not_equivalent, a: { net: 5V }, b: { net: GND } }
+
+  - id: RG-INDICATOR
+    description: "3V3 电源指示灯（R1 限流 + LED1 阳极朝向 3V3）仍串联在 3V3–GND"
+    assert:
+      all:
+        - { type: path_matches, from: { net: 3V3 }, to: { net: GND }, through: [{ ref: R1 }, { ref: LED1, pin_role: anode }] }
+        - { type: pin_connected, pin: "R1.2", net: "3V3" }
+        - { type: pin_connected, pin: "LED1.1", net: "LED_A" }
+        - { type: pin_connected, pin: "LED1.2", net: "GND" }
+
+  - id: RG-TESTPOINT
+    description: "测试点 TP1/TP2/TP3 保留；TP1=5V、TP2=3V3（TP3 为蜂鸣器控制输入，删驱动块后允许标 no-connect 或删除单端网络）"
+    require_components: [TP1, TP2, TP3]
+    assert:
+      all:
+        - { type: pin_connected, pin: "TP1.1", net: "5V" }
+        - { type: pin_connected, pin: "TP2.1", net: "3V3" }
