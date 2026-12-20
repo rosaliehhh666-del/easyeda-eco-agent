@@ -125,7 +125,7 @@ blocks:
 | Python | ≥ 3.10 |
 
 ```bash
-git clone https://github.com/<your-name>/easyeda-eco-agent.git
+git clone https://github.com/rosaliehhh666-del/easyeda-eco-agent.git
 cd easyeda-eco-agent
 pip install -e .
 eir doctor --out capabilities.json   # 校验客户端版本、桥接状态、能力清单
@@ -213,7 +213,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 - [ ] T1 收敛 + 断言套件 + 回归反例 + 故障注入（M1–M2）
 - [ ] 多模型矩阵（≥2 家底线，冲 3 家；M4）
 - [ ] 演示视频（M4）
-- [ ] GitHub 公开仓库 remote push（本地连续 commit 已有）
+- [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）
 
 > 本表随 commit 更新，与 `docs/05-里程碑.md` 同步。
 
