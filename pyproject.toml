@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "easyeda-eco-agent"
+version = "0.4.0"
+description = "Delta · 原理图增量改版 Agent — changeset/v1 + blocks/v1 intent assertions + four-hash three-proof transactions on EasyEDA Pro .eprj3 projects"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+keywords = ["easyeda", "eda", "ai-agent", "agent-skill", "changeset", "schematic"]
+dependencies = []
+
+[project.scripts]
+eir = "eir.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

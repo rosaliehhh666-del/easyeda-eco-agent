@@ -7,8 +7,8 @@ venv/
 build/
 dist/
 
-# eco 运行时产物
-.eco/
+# eir 运行时产物（备份、轨迹、报告）
+.eir/
 out/
 *.snap.json
 report.json
