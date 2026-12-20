@@ -796,3 +796,46 @@ T1  replay             PASS  rounds=2  r1:ROLLED_BACK(run+diagnosis hash)  r2:CO
 | G20② 同签名 | 同一诊断签名连续两轮即停 | 单测 `E_SIGNATURE_STUCK`（stuck plan, rounds=2） |
 | G20③ 闭包限制 | 修正轮越界返回 `E_OUT_OF_CLOSURE` 并拒绝（零写入） | `cases/g20-closure/run.py` 实跑 `exit=3, changeset=None, zero write`；单测 escaping plan 第二轮零 apply |
 | G11 诊断回喂 | 诊断结构可直接作为下一轮输入 | T1 r2 由 `current_limit` 诊断加电阻；E4 r2/r3 由 `rule/failedCount` 选轮次变体 |
+
+---
+
+## API-24 · M2 案例脚本化：T2 删除功能块、N1 回归反例、E1/E6、F1–F6 故障注入、golden 包装（2026-12-20）
+
+**① 新增模板与脚本**
+
+- `src/eir/planner.py` 新增 **T2 模板**（请求含 `蜂鸣器` 且含 `删/去掉/移除/remove`，如 `删掉蜂鸣器驱动电路，但测试点和丝印要保留。`）：
+  - 从快照 `blocks.yaml` 找 `BUZZER_DRIVER`（或 `intent: npn_buzzer_driver`）；其存在成员排序后逐个 `remove_component{withWires:true}`；
+  - 预测删除后的悬空引脚：对每个网络去掉被删器件的端点，若剩余恰好 1 个端点 → 追加 `disconnect_pin`（基线：`TP3.1` 是唯一单端悬空，`BUZZ_B/BUZZ_C/BUZZ_IN` 删除后消失）；按「删除 + 断线」重算端点集合预测 `nets_changed` 期望（基线 `{added:2, removed:5}`，来自 3V3/GND 端点集合变化与 3 个蜂鸣器网络消失）；
+  - `blockUpdates=[{block:BUZZER_DRIVER, removeBlock:true}]`（按 §3.1 作为临时块声明在 `intent_pass`/`verify` 生效，磁盘 `blocks.yaml` 不改写）；
+  - `protectedObjects` 保护 `J1` 与全部 `TP*` 的 footprint（对应「丝印/测试点保留」）；postconditions=`bom_delta{add:0,remove:4,replace:0}`、`nets_changed{added:2,removed:5}`、`intent_pass`（剩余 3 块）、`regression_pass`（RG-LDO/RG-TESTPOINT/RG-PROTECT/RG-INDICATOR）、`protected_unchanged`、`diff_allowlist`（4 个被删器件 + `{kind:net}`）。
+- 新增脚本：
+  - `cases/t2-remove-block/{request.md,run.py,run.sh}`：临时副本 snapshot → plan → apply → verify `--trace --out`，校验 BOM/网表/块/回归/保护/三证/降级标注；
+  - `cases/n1-regression-neg/run.py`：基线快照回归对照（4/4 PASS）→ 去掉 C2 重算端点集合 → 回归必须 `RG-LDO` FAIL（其余 3 条 PASS、summary fail=1、exit 1）；
+  - `cases/anomalies/run.py`：E1（改四层板）→ `E_NOT_SUPPORTED`（exit 3，不生成 changeset），E6（`不声明块` 的新增器件请求）→ `E_ORPHAN_COMPONENT`（exit 3，不生成 changeset），均零写入；
+  - `cases/fault/run.py`：一次基线快照生成 T1 r1（自然失败）/T1 r2（通过）/非法 op 三个变更单，逐例新建临时副本执行真实 `eir apply --inject`：F1 `readback_mismatch`、F2 `persist_timeout`、F3 `netlist_export_fail`、F4a `external_edit_before`、F4b `external_edit`、F5 `rollback_fail`、F6 非法 `redraw_board` op、E3 自然回滚（r1 后置条件失败）；同脚本覆盖 E5（=F4a）与 E7（=F5）；
+  - `cases/golden/run.py`：临时副本调用 `eir golden --blocks … --out` 的包装；
+  - `cases/run-all.sh`：一键顺序执行 `intent test` + 已脚本化案例（T1/T2/N1/E4/G20 closure/fault/anomalies/golden，可选 `--with-matrix`）；单轮约 20 分钟（真实客户端）。
+- 单测：`tests/test_planner.py` 新增 2 项（T2 模板 7 项断言 + 缺 `BUZZER_DRIVER` 块返回 `E_NOT_SUPPORTED`），全仓 **164 项通过**。
+
+**② 真实客户端实跑（2026-12-20；各脚本 `--out` 产物位于 `.eir_tmp/*-out`）**
+
+| 脚本 | 结果 | 关键证据 |
+|---|---|---|
+| `cases/t2-remove-block/run.py`（1 分 55 秒） | **PASS** `T2 remove-block / dangling-net / verify --trace` | `tx=COMMITTED`：4×`remove_component(removed)` + `disconnect_pin TP3.1(disconnected)`；BOM removed=`[BZ1,D2,Q1,R2]`；nets `+2/-5`；6 条后置条件全 PASS；raw `41f0bc10… → 674b8899…`、`directoryMatchesSnapshot=true`；after 网表 12 器件 / 25 引脚 / 5 网络；`verify` 六段全 PASS（intent 6/6、regression 4/4、global 4/4 含 `single_endpoint_net` PASS、protected 4/4=J1/TP1/TP2/TP3、trace readback 5/5 PASS）；`degraded=[{capability:set_no_connect, state:unavailable, critical:false, reason:"setNoConnect is BETA; dangling single-ended net deleted via disconnect_pin instead"}]`（非静默）；TP1–TP3 footprint 与改前一致 |
+| `cases/n1-regression-neg/run.py` | **PASS** | 对照组 4/4 PASS；去 C2 后 exit 1、state FAIL、`RG-LDO=FAIL`、`RG-PROTECT/RG-INDICATOR/RG-TESTPOINT=PASS`、fail=1（防「永远绿灯」假测试，G13） |
+| `cases/anomalies/run.py` | **PASS** | E1 → `E_NOT_SUPPORTED`（exit 3）、E6 → `E_ORPHAN_COMPONENT`（exit 3），均无 changeset 文件产出、项目 raw 不变 |
+| `cases/golden/run.py` | **PASS** | `semantic_hash unchanged`、`written=16/16`、`rawEqual=False`、仅 `P1.esch2` 原始字节变化 |
+| `cases/fault/run.py` | **PASS**（8/8 记录） | 见下 |
+
+**故障注入实跑明细（`cases/fault/run.py`，8 个真实 `eir apply` 子例）**
+
+- **F1** `readback_mismatch`：exit 1，`E_READBACK_MISMATCH`，`rolledBack=true, terminal=rolled_back`，`restoredRawHash == before raw`（磁盘逐字节一致），`operationsExecuted` 非空（首条写入后注入）。
+- **F2** `persist_timeout`：exit 0，`COMMITTED`；`degraded=[{capability:persist.barrier,state:degraded}]`、`persist.degraded=persist.barrier`、`proofs.raw_hash.directoryMatchesSnapshot=true`、6 条后置条件全 PASS、工程确实变更（非静默降级）。
+- **F3** `netlist_export_fail`：exit 2（BLOCKED），`E_NETLIST_UNAVAILABLE`，`detail.injected=netlist_export_fail, writes=0`，磁盘 raw 不变（写前能力门）。
+- **F4a** `external_edit_before`（=E5）：exit 3，`E_BASELINE_DRIFT`，`stage=pre_write, writes=0, injected=external_edit_before`；文件清单对比仅新增 `external-edit.marker`，人工改动保留、零写入。
+- **F4b** `external_edit`（写入期间）：exit 1，`E_CONCURRENT_MODIFICATION`，`rolledBack=false, terminal=concurrent_modification, injected=external_edit`；`externalChanges.new=["external-edit.marker"]`，marker 保留、备份目录保留、未自动恢复（不覆盖人工改动、工程 raw 已变）。
+- **F5** `rollback_fail`（=E7，用 T1 r1 触发写后失败）：exit 4，`E_ROLLBACK_FAILED`，`terminal=rollback_failed, injected=true`，`changesetFailure.code=E_POSTCONDITION_FAILED`，备份目录存在且非空，工程未恢复（破坏性注入，供人工恢复）。
+- **F6** 非法 op（`redraw_board`）：exit 3，`E_OP_NOT_ALLOWED`，零写入（`E_OUT_OF_CLOSURE` 由 `cases/g20-closure/run.py` 覆盖，见 API-23）。
+- **E3** 自然回滚（T1 r1，`intent_pass` FAIL）：exit 1，`E_POSTCONDITION_FAILED`，`rolledBack=true, terminal=rolled_back`，`restoredRawHash == before raw`（G14/E3）。
+
+> 运行时间：N1 → anomalies → golden → fault 串联共 11 分 55 秒（T2 单独 1 分 55 秒）；全部子例 exit 0。

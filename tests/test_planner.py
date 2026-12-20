@@ -88,6 +88,69 @@ class PlanTemplateTests(unittest.TestCase):
         )
 
 
+def _t2_snapshot():
+    try:
+        from test_verify import make_snap
+    except ImportError:  # pragma: no cover
+        from tests.test_verify import make_snap
+
+    blocks = {
+        "version": 1,
+        "blocks": [
+            {"id": "POWER_INPUT", "members": ["J1", "D1"], "requires": []},
+            {"id": "POWER_INDICATOR", "members": ["R1", "LED1"], "requires": []},
+            {"id": "BUZZER_DRIVER", "intent": "npn_buzzer_driver", "members": ["Q1", "BZ1", "D2", "R2"], "requires": []},
+        ],
+    }
+    parts = {
+        "R2": [("1", "BUZZ_IN"), ("2", "BUZZ_B")],
+        "Q1": [("1", "BUZZ_B"), ("2", "GND"), ("3", "BUZZ_C")],
+        "BZ1": [("1", "3V3"), ("2", "BUZZ_C")],
+        "D2": [("1", "3V3"), ("2", "BUZZ_C")],
+        "TP3": [("1", "BUZZ_IN")],
+        "TP1": [("1", "5V")],
+        "TP2": [("1", "3V3")],
+        "D1": [("1", "5V")],
+        "J1": [("1", "5V")],
+        "R1": [("1", "3V3"), ("2", "LED_A")],
+        "LED1": [("1", "LED_A"), ("2", "GND")],
+        "C2": [("1", "3V3"), ("2", "GND")],
+    }
+    return make_snap(parts, blocks=blocks)
+
+
+class T2RemoveBlockTemplateTests(unittest.TestCase):
+    def test_t2_template_removes_block_and_cleans_dangling_pin(self) -> None:
+        snap = _t2_snapshot()
+        doc = planner.plan_changeset(snap, "删掉蜂鸣器驱动电路，但测试点和丝印要保留。", round_no=1)
+        changeset.validate(doc)
+        self.assertEqual(doc["changesetId"], "CS-T2-R1")
+        removes = [op for op in doc["operations"] if op["op"] == "remove_component"]
+        self.assertEqual([op["ref"] for op in removes], ["BZ1", "D2", "Q1", "R2"])
+        self.assertTrue(all(op.get("withWires") is True for op in removes))
+        conns = [op for op in doc["operations"] if op["op"] == "disconnect_pin"]
+        self.assertEqual([op["pin"] for op in conns], ["TP3.1"])
+        self.assertEqual(doc["blockUpdates"], [{"block": "BUZZER_DRIVER", "removeBlock": True}])
+        posts = {p["type"]: p for p in doc["postconditions"]}
+        self.assertEqual(posts["bom_delta"]["expect"], {"add": 0, "remove": 4, "replace": 0})
+        self.assertEqual(posts["nets_changed"]["expect"], {"added": 2, "removed": 5})
+        self.assertIn("intent_pass", posts)
+        self.assertIn("RG-TESTPOINT", posts["regression_pass"]["tests"])
+        self.assertIn("protected_unchanged", posts)
+        self.assertEqual([p["ref"] for p in doc["protectedObjects"]], ["J1", "TP1", "TP2", "TP3"])
+        self.assertIn("components_present", [c["type"] for c in doc["preconditions"]])
+
+    def test_t2_template_requires_buzzer_block(self) -> None:
+        snap = _t2_snapshot()
+        snap["blocks"] = {
+            "version": 1,
+            "blocks": [b for b in snap["blocks"]["blocks"] if b["id"] != "BUZZER_DRIVER"],
+        }
+        with self.assertRaises(errors.EirError) as ctx:
+            planner.plan_changeset(snap, "删掉蜂鸣器驱动电路")
+        self.assertEqual(ctx.exception.code, errors.E_NOT_SUPPORTED)
+
+
 class PlanSpecTests(unittest.TestCase):
     def test_spec_generates_defaults_and_valid_changeset(self) -> None:
         snap = make_snapshot()

@@ -17,6 +17,11 @@ Built-in templates:
   r3 fixes nothing and swaps to a different single failure (polarity) → the
   monotonicity rule stops at max_iters=3 with ``E_NOT_CONVERGING`` and the
   project is restored to baseline.
+- **T2** ("删掉蜂鸣器驱动电路，但测试点和丝印要保留"): removes every
+  ``BUZZER_DRIVER`` member with wires, disconnects any pin left on a
+  single-endpoint net (no-connect marking is BETA; the dangling net is deleted
+  instead), drops the block via ``blockUpdates.removeBlock`` and protects the
+  test-point / connector footprints.
 """
 from __future__ import annotations
 
@@ -26,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from . import changeset, errors
-from .snapshot import canonical_json, hash_canonical
+from .snapshot import canonical_json, hash_canonical, net_identity
 
 DEFAULT_LIBRARY_UUID = "0819f05c4eef4c71ace90d822a990e87"
 
@@ -45,6 +50,131 @@ def _is_e4_request(request: str) -> bool:
     """Non-converging demo request: an indicator tied to a non-existent 12V domain."""
     text = (request or "").strip()
     return ("12v" in text.lower()) and ("指示灯" in text or "led" in text.lower())
+
+
+T2_BLOCK_ID = "BUZZER_DRIVER"
+
+
+def _is_t2_request(request: str) -> bool:
+    """Remove-block request (T2): delete the buzzer driver while keeping test points."""
+    text = (request or "").strip()
+    return ("蜂鸣器" in text) and any(token in text for token in ("删", "去掉", "移除", "remove"))
+
+
+def _t2_find_block(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    blocks_doc = snapshot.get("blocks")
+    if not isinstance(blocks_doc, dict):
+        return None
+    for block in blocks_doc.get("blocks") or []:
+        if isinstance(block, dict) and (
+            block.get("id") == T2_BLOCK_ID or block.get("intent") == "npn_buzzer_driver"
+        ):
+            return block
+    return None
+
+
+def _t2_dangling_pins(snapshot: dict[str, Any], removed_refs: set[str]) -> list[str]:
+    """Pins that would be left on a single-endpoint net once *removed_refs* are gone."""
+    dangling: list[str] = []
+    for net in snapshot.get("nets") or []:
+        if not isinstance(net, dict):
+            continue
+        remaining = [
+            str(e) for e in (net.get("endpoints") or []) if str(e).rsplit(".", 1)[0] not in removed_refs
+        ]
+        if len(remaining) == 1 and remaining[0] not in dangling:
+            dangling.append(remaining[0])
+    return sorted(dangling)
+
+
+def _t2_expected_net_delta(
+    snapshot: dict[str, Any], removed_refs: set[str], disconnected_pins: set[str]
+) -> dict[str, int]:
+    """Predict the endpoint-set netlist delta after removals + disconnects."""
+    before_ids = {
+        str(net.get("identity"))
+        for net in snapshot.get("nets") or []
+        if isinstance(net, dict) and net.get("identity")
+    }
+    after_ids: set[str] = set()
+    for net in snapshot.get("nets") or []:
+        if not isinstance(net, dict):
+            continue
+        endpoints = [
+            str(e)
+            for e in (net.get("endpoints") or [])
+            if str(e).rsplit(".", 1)[0] not in removed_refs and str(e) not in disconnected_pins
+        ]
+        if endpoints:
+            after_ids.add(net_identity(sorted(endpoints)))
+    return {"added": len(after_ids - before_ids), "removed": len(before_ids - after_ids)}
+
+
+def _t2_template(
+    snapshot: dict[str, Any],
+    request: str,
+    diagnosis: dict[str, Any] | None,
+    round_no: int,
+    changeset_id: str,
+) -> dict[str, Any]:
+    baseline = _baseline(snapshot)
+    existing = _existing_refs(snapshot)
+    block = _t2_find_block(snapshot)
+    if block is None:
+        raise errors.EirError(
+            errors.E_NOT_SUPPORTED,
+            "T2 template needs a BUZZER_DRIVER block in blocks.yaml",
+            exit_code=errors.EXIT_INVALID_INPUT,
+            detail={"request": request, "expectedBlock": T2_BLOCK_ID},
+        )
+    block_id = str(block.get("id"))
+    members = sorted(str(m) for m in (block.get("members") or []) if str(m) in existing)
+    if not members:
+        raise errors.EirError(
+            errors.E_NOT_SUPPORTED,
+            f"block {block_id} has no existing members to remove in the snapshot",
+            exit_code=errors.EXIT_INVALID_INPUT,
+            detail={"block": block_id},
+        )
+    removed_set = set(members)
+    dangling = _t2_dangling_pins(snapshot, removed_set)
+    delta = _t2_expected_net_delta(snapshot, removed_set, set(dangling))
+    operations: list[dict[str, Any]] = []
+    seq = 1
+    for ref in members:
+        operations.append({"seq": seq, "op": "remove_component", "ref": ref, "withWires": True})
+        seq += 1
+    for pin in dangling:
+        operations.append({"seq": seq, "op": "disconnect_pin", "pin": pin})
+        seq += 1
+    block_updates = [{"block": block_id, "removeBlock": True}]
+    protected = [
+        {"kind": "footprint", "ref": ref}
+        for ref in sorted(existing)
+        if ref == "J1" or ref.startswith("TP")
+    ]
+    allow: list[dict[str, Any]] = [{"ref": ref} for ref in members] + [{"kind": "net"}]
+    postconditions: list[dict[str, Any]] = [
+        {"type": "bom_delta", "expect": {"add": 0, "remove": len(members), "replace": 0}},
+        {"type": "nets_changed", "expect": delta},
+        {"type": "intent_pass"},
+        {"type": "regression_pass", "tests": list(T1_TESTS)},
+    ]
+    if protected:
+        postconditions.append({"type": "protected_unchanged"})
+    postconditions.append({"type": "diff_allowlist", "allow": allow})
+    return {
+        "schema": changeset.SCHEMA,
+        "changesetId": changeset_id or f"CS-T2-R{round_no}",
+        "round": round_no,
+        "request": request,
+        "baseline": baseline,
+        "preconditions": _base_preconditions(snapshot, baseline, operations),
+        "operations": operations,
+        "protectedObjects": protected,
+        "blockUpdates": block_updates,
+        "postconditions": postconditions,
+    }
 
 
 def _current_limit_fix(diagnosis: dict[str, Any] | None) -> bool:
@@ -376,7 +506,9 @@ def plan_changeset(
             raise errors.EirError(errors.E_INVALID_INPUT, "plan spec must be a JSON object", exit_code=errors.EXIT_INVALID_INPUT)
         doc = _spec_defaults(spec, snapshot, request_text, round_no, changeset_id or "")
     else:
-        if _is_e4_request(request_text):
+        if _is_t2_request(request_text):
+            doc = _t2_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
+        elif _is_e4_request(request_text):
             doc = _e4_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
         elif _is_t1_request(request_text):
             doc = _t1_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
@@ -385,7 +517,7 @@ def plan_changeset(
                 errors.E_NOT_SUPPORTED,
                 "no built-in plan template matches this request; pass --spec <plan.json>",
                 exit_code=errors.EXIT_INVALID_INPUT,
-                detail={"request": request_text, "templates": ["t1-indicator", "e4-no-converge"]},
+                detail={"request": request_text, "templates": ["t1-indicator", "e4-no-converge", "t2-remove-block"]},
             )
     # validate schema + orphan rule / hashes before returning the document.
     changeset.check_preconditions(doc, snapshot)
