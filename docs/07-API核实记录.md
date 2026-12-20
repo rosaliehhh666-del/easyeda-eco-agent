@@ -429,3 +429,56 @@ UUID：Board1 `c69f5b4abbdfd6d4`、Schematic1 `094c7949429c52df`、P1 `a21a8c5e6
 - `python -m eir snapshot --project cases/_baseline/board` → exit 0，`components=0 / pins=0 / nets=0`；四哈希：raw `sha256:1873faee…`、semantic `sha256:9efd1fb5…`、intent `sha256:74234e98…`（空 blocks）、protected `sha256:4f53cda1…`；运行后仓库文件哈希不变（只读）。
 
 **④ 现状**：`cases/_baseline/board/` 为**干净的空模板工程**（电路尚未填充，`blocks.yaml` / `tests.yaml` 未建）。按 `docs/04` §0 填充电路（POWER_INPUT / LDO_RAIL / POWER_INDICATOR / BUZZER_DRIVER + TP1–TP3）是下一步。
+
+---
+
+## API-15 · 基线电路填充（`cases/_baseline/board/`）：16 器件 / 8 网络 + 渲染自查（2026-12-20）
+
+**① 器件选型（对齐 `docs/04` §0 四个功能块 + TP1–TP3）**
+
+| 位号 | 器件名 | LCSC | 封装 | 连接与作用 |
+|---|---|---|---|---|
+| J1 | KH-TYPE-C-2P | C2919656 | USB-SMD_KH-TYPE-C-2P | 2P 电源 Type-C：pin1 VCC→VBUS_IN；pin2 GND、pin3/4 EP→GND |
+| F1 | JK-SMD1210-110-12 | C2680516 | F1210 | 1210 PTC（1.1A hold / 12V）：pin1→VBUS_IN，pin2→5V |
+| D1 | PESD5V0S1BA | C2827694 | SOD-323 | 双向 TVS 5V：pin1→VBUS_IN，pin2→GND |
+| U1 | AMS1117-3.3 | C2891839 | SOT-223 | pin1 ADJ(GND)→GND；pin2/pin4 VOUT→3V3；pin3 VIN→5V |
+| C1 | CL21A106KAYNNNE | C2980800 | C0805 | 10uF / 25V 输入电容：pin2→5V，pin1→GND |
+| C2 | CL21A106KAYNNNE | C2980800 | C0805 | 10uF / 25V 输出电容：pin2→3V3，pin1→GND |
+| C3 | CL10B104KB8NNNC | C1591 | C0603 | 100nF / 50V 输出去耦：pin2→3V3，pin1→GND |
+| R1 | 0603WAF1001T5E | C21190 | R0603 | 1kΩ 限流：pin1→LED_A，pin2→3V3 |
+| LED1 | KT-0603R | C2286 | LED 0603 红色 | pin1 A→LED_A，pin2 K→GND |
+| R2 | 0603WAF1001T5E | C21190 | R0603 | 1kΩ 基极电阻：pin1→BUZZ_IN，pin2→BUZZ_B |
+| Q1 | MMBT3904 | C2931710 | SOT-23 | pin1 B→BUZZ_B；pin2 E→GND；pin3 C→BUZZ_C |
+| BZ1 | MLT-8530 | C9900000449 | BUZ-SMD 8.5×8.5 | pin1 +→3V3；pin2 −→BUZZ_C；pin3/4 NC 不接网络 |
+| D2 | 1N4148W | C2892570 | SOD-123 | 续流二极管：pin2 A→BUZZ_C，pin1 K→3V3 |
+| TP1 / TP2 / TP3 | 5019 | C238131 | CONN-SMD_5019 | 单脚测试点：TP1→5V，TP2→3V3，TP3→BUZZ_IN |
+
+设计取舍：J1 用 2P 电源专用 Type-C（无 CC 引脚），因此不需要 CC 5.1k 下拉电阻，功能块成员与 `docs/04` §0 的 J1/D1/F1 严格一致；BZ1 的 NC 脚（3/4）不接网络；TP3 接 BUZZ_IN 作为蜂鸣器驱动外部控制输入（T2 删驱动块后 BUZZ_IN 成为单端网络，对应 `docs/04` T2 的悬空处理要求）。
+
+**② 目标网络（8 个，34 个已连引脚 + BZ1.3/4 未连）**
+
+| 网络 | 引脚数 | 端点 |
+|---|---|---|
+| VBUS_IN | 3 | J1.1, F1.1, D1.1 |
+| 5V | 4 | F1.2, C1.2, U1.3, TP1.1 |
+| GND | 10 | J1.2, J1.3, J1.4, D1.2, C1.1, U1.1, C2.1, C3.1, LED1.2, Q1.2 |
+| 3V3 | 8 | U1.2, U1.4, C2.2, C3.2, R1.2, TP2.1, BZ1.1, D2.1 |
+| LED_A | 2 | LED1.1 (A), R1.1 |
+| BUZZ_IN | 2 | TP3.1, R2.1 |
+| BUZZ_B | 2 | R2.2, Q1.1 (B) |
+| BUZZ_C | 3 | Q1.3 (C), BZ1.2 (−), D2.2 (A) |
+
+**③ 写入与验证（headless）**
+
+- 写入：16 次 `sch_SourcePrimitiveComponent.add` 全 ok；34 段 `sch_SourcePrimitiveWire.add`（line + net）全 ok、0 失败；`waitForPersistReady` 1 226 ms、`pendingDocs: []`；`sch_Document.save()` → true。
+- 布局自查：`sch_Document.checkComponentOverlaps()` → `overlaps: 0, uncheckedComponents: 0`；同会话 `renderRegion` 出图确认各引脚网络名可见。
+- `format validate`：`P1.esch2` 仍 `ok=true`、error 0 / warning 0 / info 1（跨文档 `META.schematic`）；`PCB1.epcb2` 未变、仍通过。
+- 磁盘：`P1.esch2` 67 068 → **512 297 B**（写入 16 个器件并内嵌其 SYMBOL / FOOTPRINT / DEVICE 文档）；`board.eprj3` sha 变化（大小 1 698 B 不变，索引时间戳）；`pcb/PCB1.epcb2`、`ecfg`、`evar` 不变。
+- 关闭会话后重开：`getNetlist('JLCEDA')` → `components=16`，8 个网络及每网引脚数与上表逐一吻合（GND 10、3V3 8、5V 4、VBUS_IN 3、BUZZ_C 3、LED_A 2、BUZZ_B 2、BUZZ_IN 2）。
+- `eir snapshot` 连续两次：`components=16`、`pins=36`（34 已连 + BZ1.3/4 未连）、`nets=8`；四哈希两次一致：raw `sha256:41f0bc10…`、semantic `sha256:dac0d946…`、intent `sha256:74234e98…`（空 blocks）、protected `sha256:4f53cda1…`；两次主体除 `provenance` 外逐字段一致；snapshot 只读，目录文件哈希不变。
+
+**④ 新 API 事实：`sch_Document.renderRegion` 可在 headless 出图**
+
+`sch_Document.renderRegion({ projectId, schematicName, pageName, region: { minX, minY, maxX, maxY }, format: 'png' | 'svg', width })` 在 headless 会话 + 已 `openDocument` 图页时可用（先 `waitForDocumentReady` + `waitForAllDocsConsistent`）：`value` 是 File 对象（`name: 'region.png'`、`size`），`arrayBuffer()` 取字节后在脚本内 base64 回传。本次区域 `{minX:20,minY:240,maxX:960,maxY:800}`、`width:1400` → 68 486 B PNG；常用于布局/重叠的人工复核。
+
+**⑤ 现状**：基线电路已填充（16 器件 / 8 网络），`blocks.yaml` 与 `tests.yaml` 尚未创建（下一步）。

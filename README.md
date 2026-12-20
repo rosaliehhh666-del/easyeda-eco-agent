@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` 与 `eir snapshot` 已实跑**（M1 W1：快照四哈希连续两次一致，25 项单测通过；`plan/apply/verify/loop` 等仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（空模板，`format validate` 0 error / 0 warning，`docs/07` API-14；电路待填充）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**`eir doctor` 与 `eir snapshot` 已实跑**（M1 W1：快照四哈希连续两次一致，25 项单测通过；`plan/apply/verify/loop` 等仍为 `E_NOT_IMPLEMENTED` 占位）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 基线电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning，`docs/07` API-14/15；`blocks.yaml` / `tests.yaml` 待创建）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -229,7 +229,8 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] `eir snapshot`：读器件/引脚/网络、四哈希（raw / semantic / intent / protected）、端点集合网络身份；wire 探针两次运行四哈希一致，25 项单测通过
 - [ ] `eir plan` / `apply` / `verify` / `loop` 等（M1–M3）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
-- [ ] 基线电路填充（`docs/04` §0：`POWER_INPUT` / `LDO_RAIL` / `POWER_INDICATOR` / `BUZZER_DRIVER` + `TP1–TP3`）+ `blocks.yaml` + `tests.yaml`
+- [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
+- [ ] `cases/_baseline/blocks.yaml` + `tests.yaml`
 - [ ] T1 收敛 + 断言套件 + 回归反例 + 故障注入（M1–M2）
 - [ ] 多模型矩阵（≥2 家底线，冲 3 家；M4）
 - [ ] 演示视频（M4）
