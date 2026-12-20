@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；**158 项单测通过**；仅 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…22）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵 + M3 闭环收敛验收已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；E4 不收敛 `rounds=3` 触发 `E_NOT_CONVERGING` 并逐字节回滚、G20 闭包越界 `E_OUT_OF_CLOSURE` 零写入、T1 loop+replay 复跑一致；**162 项单测通过**；仅 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…22）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -138,6 +138,10 @@ eir doctor --out capabilities.json   # 校验客户端版本、桥接状态、�
 python cases/t1-indicator/run.py
 python cases/t1-indicator/run.py --out /tmp/t1-artifacts   # 可选：保留轨迹/报告
 
+# 收敛控制验收（G18/G20）
+python cases/e4-no-converge/run.py    # E4：max-iters 3 → rounds=3 NOT_CONVERGED / E_NOT_CONVERGING / 回滚
+python cases/g20-closure/run.py       # G20③：r2 越界操作在写入前被 E_OUT_OF_CLOSURE 拒绝
+
 # 单独运行（请对基线副本操作，不要直接改 cases/_baseline/board）
 eir snapshot --project <copy> --blocks cases/_baseline/blocks.yaml --out snap.json
 eir plan --snapshot snap.json --request "在 3V3 上加一个电源指示灯。" --out changeset.json
@@ -178,7 +182,7 @@ python -m eir.selftest --project <copy> --all
 | **I1–I6** 断言套件（已实跑） | `cases/intent/suite.yaml` 12 条内联夹具 | 12/12 correct、6/6 类型覆盖；正例 PASS、反例由本类型判 FAIL |
 | **N1** 回归反例 | 人为破坏 LDO 输出电容 | `RG-LDO` 必须 FAIL（防假测试） |
 | **E3** 事务回滚 | 注入非法 changeset | `rolled_back=true`，`restored.raw_hash == before.raw_hash` |
-| **E4** 不收敛即停 | 「把指示灯接到不存在的 12V 域」 | 3 次后停止、回滚、报阻塞断言，退出码 1 |
+| **E4** 不收敛即停（已实跑） | 「把指示灯接到不存在的 12V 域」 | `rounds=3` 触发 `E_NOT_CONVERGING`、回滚 `restored.raw_hash == before.raw_hash`、`blockedBy=[POWER_INDICATOR.polarity]`，退出码 1 |
 | **F1–F6** 故障注入 | 读回不一致 / 持久化超时 / 网表失败 / 运行中人工修改 / 回滚中断 / 模型越权 | 分别回滚、降级标注、BLOCKED、零写入或中止；回滚中断 → 退出码 4 |
 | T2 / T3（M2、可选） | 删蜂鸣器保测试点 / 供电换型 | 加分项，不计入完赛 |
 
@@ -255,6 +259,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] `eir verify` + `report.py`：六段检查（intent / regression / global / protected / diff / trace）、三态与 `critical SKIP → BLOCKED`、降级清单（静默降级 0）、四层差异、三证（`readback.json` / `hashes.json` / `netlist.diff.json`）、`report.json/md/html` + `junit.xml`；真实客户端实跑六段全 PASS（`docs/07` API-20）
 - [x] `eir golden`（G22）：真实客户端回环 16/16 器件原样写回，`semantic_hash`/`intent`/`protected` 不变、`raw_hash` 变化仅 `P1.esch2`；写回不完整或语义变化时自动按备份恢复并记 FAIL（`docs/07` API-21）
 - [x] `eir matrix`（M1–M3 机制）：provider 抽象（`builtin-template` 离线参考实现 + `command` 外部 LLM 适配器契约）、逐格隔离副本、`expect` 判定、`--record` 逐格日志（命令 / 模型版本 / 耗时 / 退出码）、`matrix.json/md/html`；`cases/matrix.yaml`（T1-indicator）+ `providers.yaml`（当前仅离线参考实现；真实多模型单元格留待 M4）（`docs/07` API-22）
+- [x] M3 闭环收敛控制验收：E4 不收敛模板 + `cases/e4-no-converge/` 实跑（`rounds=3`、`E_NOT_CONVERGING`、`restored.raw_hash==before`）；`cases/g20-closure/` 实跑（r2 越界 `E_OUT_OF_CLOSURE` 零写入）；T1 loop+replay 复跑一致；`loop` 报告新增 `restored` 证据；单调性/同签名/闭包反例测试补齐（`docs/07` API-23）
 - [ ] `export` / `selftest`（仍为 `E_NOT_IMPLEMENTED` 占位）
 - [ ] T2/T3、N1 脚本化、E1–E7/F1–F6 全量脚本、selftest（M2）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）

@@ -1,10 +1,22 @@
 """Deterministic planner: request / diagnosis / optional spec -> ``changeset/v1``.
 
-V1 has no hidden model call: the built-in T1 templates encode the two rounds
-used by the closed-loop demo, and ``--spec`` accepts an explicit plan document
-for arbitrary changesets.  Every produced changeset goes through
+V1 has no hidden model call: the built-in templates encode the rounds used by
+the closed-loop demos, and ``--spec`` accepts an explicit plan document for
+arbitrary changesets.  Every produced changeset goes through
 ``changeset.check_preconditions`` so schema errors and orphan new components
 are rejected before it can ever reach the executor.
+
+Built-in templates:
+
+- **T1** ("在 3V3 上加一个电源指示灯"): r1 wires the LED straight across the
+  rail (``current_limit`` must reject it); a ``current_limit`` diagnosis makes
+  r2 insert the series resistor → converges in 2 rounds (G17).
+- **E4** ("把指示灯接到不存在的 12V 域"): deliberately non-converging demo for
+  G18/G20.  r1 adds a bypass LED and reverses LED1 (2 intent failures);
+  r2 partially fixes LED1 but keeps the bypass (1 failure, count decreases);
+  r3 fixes nothing and swaps to a different single failure (polarity) → the
+  monotonicity rule stops at max_iters=3 with ``E_NOT_CONVERGING`` and the
+  project is restored to baseline.
 """
 from __future__ import annotations
 
@@ -21,11 +33,18 @@ DEFAULT_LIBRARY_UUID = "0819f05c4eef4c71ace90d822a990e87"
 T1_LED = {"ref": "LED2", "name": "KT-0603R", "at": [640, 540]}
 T1_RESISTOR = {"ref": "R10", "name": "0603WAF1001T5E", "at": [500, 540]}
 T1_TESTS = ["RG-LDO", "RG-TESTPOINT", "RG-PROTECT", "RG-INDICATOR"]
+E4_LED = {"ref": "LED2", "name": "KT-0603R", "at": [640, 540]}
 
 
 def _is_t1_request(request: str) -> bool:
     text = (request or "").strip()
     return ("指示灯" in text) and ("3V3" in text.upper() or "电源" in text or "LED" in text.upper())
+
+
+def _is_e4_request(request: str) -> bool:
+    """Non-converging demo request: an indicator tied to a non-existent 12V domain."""
+    text = (request or "").strip()
+    return ("12v" in text.lower()) and ("指示灯" in text or "led" in text.lower())
 
 
 def _current_limit_fix(diagnosis: dict[str, Any] | None) -> bool:
@@ -126,6 +145,101 @@ def _component_ops(spec: dict[str, Any], *, include_resistor: bool) -> list[dict
         ops.append({"seq": seq, "op": "ensure_connection", "from": pin, "net": net})
         seq += 1
     return ops
+
+
+def _e4_variant(round_no: int, diagnosis: dict[str, Any] | None) -> str:
+    """Round variants for the E4 non-convergence demo.
+
+    r1 ``both`` (2 failures) -> r2 ``led2_only`` (1 failure, count decreases)
+    -> r3 ``led1_reverse`` (1 failure, different signature, count does not
+    decrease) so the monotonicity control stops the loop at round 3.
+    """
+    if round_no <= 1:
+        return "both"
+    failed = int((diagnosis or {}).get("failedCount") or 0)
+    if _current_limit_fix(diagnosis) and failed >= 2:
+        return "led2_only"
+    if _current_limit_fix(diagnosis):
+        return "led1_reverse"
+    return "led2_only"
+
+
+def _e4_ops(variant: str) -> list[dict[str, Any]]:
+    lib = DEFAULT_LIBRARY_UUID
+    ops: list[dict[str, Any]] = []
+    seq = 1
+
+    def add(op: dict[str, Any]) -> None:
+        nonlocal seq
+        ops.append({"seq": seq, **op})
+        seq += 1
+
+    if variant in ("both", "led2_only"):
+        add(
+            {
+                "op": "ensure_component",
+                "ref": E4_LED["ref"],
+                "libraryUuid": lib,
+                "name": E4_LED["name"],
+                "at": list(E4_LED["at"]),
+            }
+        )
+        add({"op": "ensure_connection", "from": "LED2.1", "net": "3V3"})
+        add({"op": "ensure_connection", "from": "LED2.2", "net": "GND"})
+    if variant in ("both", "led1_reverse"):
+        add({"op": "disconnect_pin", "pin": "LED1.1"})
+        add({"op": "disconnect_pin", "pin": "LED1.2"})
+        add({"op": "ensure_connection", "from": "LED1.1", "net": "GND"})
+        add({"op": "ensure_connection", "from": "LED1.2", "net": "LED_A"})
+    return ops
+
+
+def _e4_template(
+    snapshot: dict[str, Any],
+    request: str,
+    diagnosis: dict[str, Any] | None,
+    round_no: int,
+    changeset_id: str,
+) -> dict[str, Any]:
+    baseline = _baseline(snapshot)
+    existing = _existing_refs(snapshot)
+    variant = _e4_variant(round_no, diagnosis)
+    operations = _e4_ops(variant)
+    adds_led2 = variant in ("both", "led2_only")
+    reverse_led1 = variant in ("both", "led1_reverse")
+    block_updates: list[dict[str, Any]] = (
+        [{"block": "POWER_INDICATOR", "addMembers": [E4_LED["ref"]]}] if adds_led2 else []
+    )
+    protected = [{"kind": "footprint", "ref": "J1"}] if "J1" in existing else []
+    allow: list[dict[str, Any]] = []
+    if adds_led2:
+        allow.append({"ref": E4_LED["ref"]})
+    if reverse_led1:
+        allow.append({"ref": "LED1"})
+    allow.append({"kind": "net"})
+    postconditions: list[dict[str, Any]] = [
+        {
+            "type": "bom_delta",
+            "expect": {"add": 1 if adds_led2 else 0, "remove": 0, "replace": 0},
+        },
+        # Intent failures alone are counted in this demo; regression stays covered by T1.
+        {"type": "intent_pass", "blocks": ["POWER_INDICATOR"]},
+    ]
+    if protected:
+        postconditions.append({"type": "protected_unchanged"})
+    postconditions.append({"type": "diff_allowlist", "allow": allow})
+    return {
+        "schema": changeset.SCHEMA,
+        "changesetId": changeset_id or f"CS-E4-R{round_no}",
+        "round": round_no,
+        "request": request,
+        "baseline": baseline,
+        "preconditions": _base_preconditions(snapshot, baseline, operations),
+        "operations": operations,
+        "protectedObjects": protected,
+        "blockUpdates": block_updates,
+        "postconditions": postconditions,
+    }
 
 
 def _t1_template(snapshot: dict[str, Any], request: str, diagnosis: dict[str, Any] | None, round_no: int, changeset_id: str) -> dict[str, Any]:
@@ -262,14 +376,17 @@ def plan_changeset(
             raise errors.EirError(errors.E_INVALID_INPUT, "plan spec must be a JSON object", exit_code=errors.EXIT_INVALID_INPUT)
         doc = _spec_defaults(spec, snapshot, request_text, round_no, changeset_id or "")
     else:
-        if not _is_t1_request(request_text):
+        if _is_e4_request(request_text):
+            doc = _e4_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
+        elif _is_t1_request(request_text):
+            doc = _t1_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
+        else:
             raise errors.EirError(
                 errors.E_NOT_SUPPORTED,
                 "no built-in plan template matches this request; pass --spec <plan.json>",
                 exit_code=errors.EXIT_INVALID_INPUT,
-                detail={"request": request_text, "templates": ["t1-indicator"]},
+                detail={"request": request_text, "templates": ["t1-indicator", "e4-no-converge"]},
             )
-        doc = _t1_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
     # validate schema + orphan rule / hashes before returning the document.
     changeset.check_preconditions(doc, snapshot)
     return doc

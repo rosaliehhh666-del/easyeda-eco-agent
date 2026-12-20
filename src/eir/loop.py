@@ -649,10 +649,12 @@ def run_loop(
         # Restore baseline when we might have left partial state (never after
         # concurrent modification or rollback failure: those must preserve the
         # evidence / human edit and keep the executor backup).
-        if state != PASSED and dirty_possible and not preserve_external:
+        if state != PASSED and not preserve_external:
+            did_restore = False
             try:
-                if snapshot.raw_hash(project_root) != baseline_raw:
+                if dirty_possible and snapshot.raw_hash(project_root) != baseline_raw:
                     executor.restore_project(project_root, baseline_backup_dir)
+                    did_restore = True
             except Exception as exc:  # noqa: BLE001
                 report["state"] = ROLLBACK_FAILED
                 report["code"] = E_ROLLBACK_FAILED
@@ -661,6 +663,13 @@ def run_loop(
                 report["error"] = {
                     "code": E_ROLLBACK_FAILED,
                     "message": f"failed to restore baseline after loop: {exc}",
+                }
+                report["restored"] = {
+                    "restored": True,
+                    "rawHash": None,
+                    "beforeRawHash": baseline_raw,
+                    "equal": False,
+                    "rollbackFailed": True,
                 }
                 report["rounds"] = len(trajectory["rounds"])
                 report["notConverged"] = True
@@ -681,6 +690,35 @@ def run_loop(
                     )
                     report["outDir"] = str(out_path)
                 return report
+            try:
+                final_raw = snapshot.raw_hash(project_root)
+            except Exception:  # noqa: BLE001
+                final_raw = None
+            report["restored"] = {
+                "restored": did_restore,
+                "rawHash": final_raw,
+                "beforeRawHash": baseline_raw,
+                "equal": final_raw == baseline_raw,
+            }
+        elif state != PASSED and preserve_external:
+            report["restored"] = {
+                "restored": False,
+                "rawHash": None,
+                "beforeRawHash": baseline_raw,
+                "equal": False,
+                "preservedExternal": True,
+            }
+        else:
+            try:
+                final_raw = snapshot.raw_hash(project_root)
+            except Exception:  # noqa: BLE001
+                final_raw = None
+            report["restored"] = {
+                "restored": False,
+                "rawHash": final_raw,
+                "beforeRawHash": baseline_raw,
+                "equal": final_raw == baseline_raw,
+            }
         shutil.rmtree(tmp_root, ignore_errors=True)
 
     trajectory["final"] = {

@@ -63,6 +63,8 @@ eir golden --project <copy>        # 读 → 原样写回 → 重读，semantic_
 - **失败断言数须下降**；**同签名连续两轮即停**；修正轮**只碰失败断言的依赖闭包** ∪ 原允许范围。
 - **退出前必须让工程回到基线或已收敛态**，不留半成品。
 
+收敛控制反例可实跑复核：`python cases/e4-no-converge/run.py`（E4：r1 2 条失败 → r2 1 条 → r3 1 条签名不同但数量不降 → `E_NOT_CONVERGING` 停机并回滚）；`python cases/g20-closure/run.py`（r2 越界操作在写入前被 `E_OUT_OF_CLOSURE` 拒绝，零写入）。
+
 ## 生成变更单时必须包含
 
 | 字段 | 要求 |

@@ -123,6 +123,29 @@ class LoopControlTests(unittest.TestCase):
             mock.patch("eir.executor.restore_project", return_value={"ok": True}),
         ]
 
+    def _fail_postconditions_multi(self, rules: list[str]) -> list[dict]:
+        """Build an intent_pass failure postcondition with one entry per rule."""
+        results = [
+            {
+                "block": "POWER_INDICATOR",
+                "require": rule,
+                "state": "FAIL",
+                "type": "all",
+                "assertion": {"all": []},
+                "evidence": {
+                    "results": [
+                        {
+                            "type": "no_bypass_path",
+                            "state": "FAIL",
+                            "evidence": {"violating_path": [{"ref": "LED2"}]},
+                        }
+                    ]
+                },
+            }
+            for rule in rules
+        ]
+        return [{"type": "intent_pass", "state": "FAIL", "evidence": {"results": results}}]
+
     def test_t1_converges_in_two_rounds(self) -> None:
         calls: list[str] = []
 
@@ -264,6 +287,81 @@ class LoopControlTests(unittest.TestCase):
         self.assertEqual(apply_calls, 1)  # round 2 never applied
         self.assertEqual(report["rounds"], 2)
         self.assertEqual(report["trajectory"]["rounds"][1]["outcome"]["state"], "INVALID")
+
+    def test_e4_non_converging_stops_after_three_rounds_with_monotonicity(self) -> None:
+        calls: list[str] = []
+
+        def fake_apply(project, cs, **kwargs):
+            calls.append(cs["changesetId"])
+            ops = cs["operations"]
+            has_led2 = any(op.get("op") == "ensure_component" and op.get("ref") == "LED2" for op in ops)
+            reverses_led1 = any(op.get("op") == "disconnect_pin" and op.get("pin") == "LED1.1" for op in ops)
+            rules: list[str] = []
+            if has_led2:
+                rules.append("current_limit")
+            if reverses_led1:
+                rules.append("polarity")
+            raise errors.EirError(
+                errors.E_POSTCONDITION_FAILED,
+                "postconditions did not pass",
+                exit_code=errors.EXIT_FAIL,
+                detail={
+                    "postconditions": self._fail_postconditions_multi(rules),
+                    "restoredRawHash": self.base["hashes"]["raw"],
+                },
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            board = make_project(tmp)
+            patches = self._patches(fake_apply)
+            with patches[0], patches[1], patches[2], patches[3], patches[4]:
+                report = loop.run_loop(board, "把指示灯接到不存在的 12V 域。", max_iters=3)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["state"], loop.NOT_CONVERGED)
+        self.assertEqual(report["code"], errors.E_NOT_CONVERGING)
+        self.assertTrue(report["notConverged"])
+        self.assertEqual(report["rounds"], 3)
+        self.assertEqual(report["exitCode"], errors.EXIT_FAIL)
+        self.assertEqual(calls, ["CS-LOOP-R1", "CS-LOOP-R2", "CS-LOOP-R3"])
+        r1, r2, r3 = report["trajectory"]["rounds"]
+        self.assertEqual([f["require"] for f in r1["failedAssertions"]], ["current_limit", "polarity"])
+        self.assertEqual([f["require"] for f in r2["failedAssertions"]], ["current_limit"])
+        self.assertEqual([f["require"] for f in r3["failedAssertions"]], ["polarity"])
+        self.assertEqual(r1["diagnosis"]["failedCount"], 2)
+        self.assertEqual(r2["diagnosis"]["failedCount"], 1)
+        self.assertEqual(r3["diagnosis"]["rule"], "polarity")
+        self.assertEqual(report["blockedBy"], ["POWER_INDICATOR.polarity"])
+        self.assertTrue(report["restored"]["equal"])
+        self.assertEqual(report["restored"]["rawHash"], self.base["hashes"]["raw"])
+
+    def test_non_decreasing_failures_with_different_signature_stop(self) -> None:
+        counter = {"n": 0}
+
+        def fake_apply(project, cs, **kwargs):
+            counter["n"] += 1
+            rule = "current_limit" if counter["n"] == 1 else "polarity"
+            raise errors.EirError(
+                errors.E_POSTCONDITION_FAILED,
+                "postconditions did not pass",
+                exit_code=errors.EXIT_FAIL,
+                detail={
+                    "postconditions": self._fail_postconditions_multi([rule]),
+                    "restoredRawHash": self.base["hashes"]["raw"],
+                },
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            board = make_project(tmp)
+            patches = self._patches(fake_apply)
+            with patches[0], patches[1], patches[2], patches[3], patches[4]:
+                report = loop.run_loop(board, "在 3V3 上加一个电源指示灯。", max_iters=5)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["state"], loop.NOT_CONVERGED)
+        self.assertEqual(report["code"], errors.E_NOT_CONVERGING)
+        self.assertEqual(report["rounds"], 2)
+        self.assertEqual(counter["n"], 2)
+        self.assertEqual(report["blockedBy"], ["POWER_INDICATOR.polarity"])
+        self.assertTrue(report["restored"]["equal"])
 
 
 if __name__ == "__main__":

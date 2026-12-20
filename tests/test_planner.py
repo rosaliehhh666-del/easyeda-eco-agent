@@ -46,6 +46,47 @@ class PlanTemplateTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, errors.E_NOT_SUPPORTED)
         self.assertEqual(ctx.exception.exit_code, errors.EXIT_INVALID_INPUT)
 
+    def test_e4_round1_breaks_two_intent_requirements(self) -> None:
+        snap = make_snapshot()
+        doc = planner.plan_changeset(snap, "把指示灯接到不存在的 12V 域。", round_no=1)
+        changeset.validate(doc)
+        self.assertEqual(doc["changesetId"], "CS-E4-R1")
+        self.assertEqual(
+            [op["pin"] for op in doc["operations"] if op["op"] == "disconnect_pin"],
+            ["LED1.1", "LED1.2"],
+        )
+        conns = {(op["from"], op["net"]) for op in doc["operations"] if op["op"] == "ensure_connection"}
+        self.assertIn(("LED2.1", "3V3"), conns)
+        self.assertIn(("LED2.2", "GND"), conns)
+        self.assertIn(("LED1.1", "GND"), conns)
+        self.assertIn(("LED1.2", "LED_A"), conns)
+        self.assertEqual(doc["blockUpdates"], [{"block": "POWER_INDICATOR", "addMembers": ["LED2"]}])
+        self.assertEqual(doc["postconditions"][0], {"type": "bom_delta", "expect": {"add": 1, "remove": 0, "replace": 0}})
+        self.assertNotIn("regression_pass", [c["type"] for c in doc["postconditions"]])
+
+    def test_e4_round2_partial_fix_and_round3_wrong_fix(self) -> None:
+        snap = make_snapshot()
+        request = "把指示灯接到不存在的 12V 域。"
+        r2 = planner.plan_changeset(
+            snap, request, diagnosis={"rule": "current_limit", "failedCount": 2}, round_no=2
+        )
+        changeset.validate(r2)
+        self.assertNotIn("disconnect_pin", [op["op"] for op in r2["operations"]])
+        self.assertEqual([op["ref"] for op in r2["operations"] if op["op"] == "ensure_component"], ["LED2"])
+        self.assertEqual(r2["blockUpdates"], [{"block": "POWER_INDICATOR", "addMembers": ["LED2"]}])
+
+        r3 = planner.plan_changeset(
+            snap, request, diagnosis={"rule": "current_limit", "failedCount": 1}, round_no=3
+        )
+        changeset.validate(r3)
+        self.assertNotIn("ensure_component", [op["op"] for op in r3["operations"]])
+        self.assertEqual(r3["blockUpdates"], [])
+        self.assertEqual(r3["postconditions"][0]["expect"], {"add": 0, "remove": 0, "replace": 0})
+        self.assertEqual(
+            [op["pin"] for op in r3["operations"] if op["op"] == "disconnect_pin"],
+            ["LED1.1", "LED1.2"],
+        )
+
 
 class PlanSpecTests(unittest.TestCase):
     def test_spec_generates_defaults_and_valid_changeset(self) -> None:

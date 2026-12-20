@@ -738,3 +738,61 @@ cell: T1-indicator × offline-template (reference / builtin-template, version 1.
 - 说明：`--min-providers 1` 仅用于本次单参考 provider 干跑（报告 `baselineMet=true` 的含义是「达到本次指定的 1 家下限」）；验收表 M1 的 ≥2 家真实模型底线需在 `providers.yaml` 接入至少 2 个 `kind: model` 后用默认 `--min-providers 2` 运行，报告会如实给出 `baselineMet`。
 
 **③ 单测（`tests/test_matrix.py`，15 项）**：仓库 `cases/matrix.yaml` 与 `providers.yaml` 加载（T1-indicator、`projectRawHash`、expect）；案例清单/ provider 配置的非法输入（版本、重复 id、缺工程、缺 request、缺 version、command 缺命令、坏 type、timeout）；`builtin-template` plan_fn 返回合法 changeset 并写调用日志；`command` provider 契约（6 个参数、`round-k/` 输入文件、changeset 解析、调用日志 stdout/truncate）；`command` 失败三态（`E_PROVIDER_FAILED` 带 exitCode/stderr、`E_PROVIDER_INVALID_OUTPUT` 无输出/坏 JSON、`E_PROVIDER_TIMEOUT`）；`run_matrix` 2 provider 全流程（隔离副本不碰基线、`--record` 日志字段齐全、cells/report 文件、providerCalls、artifacts、markdown 内容）；`expect` 不匹配（state/minRounds/ok、负例 state+code 通过）；`min-providers`/`--require-baseline`；runner 抛异常 → `ERROR` 单元格且矩阵继续；`--case/--provider` 过滤与未知 id 拒绝；缺清单 `E_INVALID_INPUT`（3）；CLI 成功/失败/未知案例退出码；`_git_state` 返回 40 位 commit 与 dirty 布尔。
+
+---
+
+## API-23 · M3：闭环收敛控制验收（G17–G20 / E4 不收敛）+ `loop.restored` 证据（2026-12-20）
+
+**① 实现落点**
+
+- `src/eir/planner.py` 新增 **E4 模板**（请求含 `12V` 且含 `指示灯`/`LED`，如 `把指示灯接到不存在的 12V 域。`）：
+  - 前置判断顺序：`--spec` → E4 → T1 → `E_NOT_SUPPORTED`（`templates` 列表增加 `e4-no-converge`）；
+  - 每轮从基线重算（`_e4_variant` 由轮次 + 上一轮诊断 `rule/failedCount` 决定）：
+    - r1 `both`：新增 `LED2` 直连 3V3–GND（`ensure_component` + 2×`ensure_connection`）并把 `LED1.1/LED1.2` 断开后反接（`disconnect_pin` ×2 + `ensure_connection` `LED1.1→GND`、`LED1.2→LED_A`），共 7 op；`blockUpdates` 把 `LED2` 加入 `POWER_INDICATOR`；postconditions=`bom_delta +1/0/0`、`intent_pass [POWER_INDICATOR]`、`protected_unchanged`（J1 存在时）、`diff_allowlist [{ref:LED2},{ref:LED1},{kind:net}]`；
+    - r2 `led2_only`（诊断 `current_limit` 且 `failedCount>=2`）：只保留 `LED2` 直连（3 op）；
+    - r3 `led1_reverse`（诊断 `current_limit` 且 `failedCount==1`）：只保留 `LED1` 反接（4 op，`blockUpdates=[]`，`bom_delta 0/0/0`）；
+    - 设计说明：该演示刻意只声明 `intent_pass`（不声明 `regression_pass`），让失败计数只由 `POWER_INDICATOR` 的意图断言决定（r1 两条 `current_limit`+`polarity` → r2 一条 `current_limit`（数量严格下降）→ r3 一条 `polarity`（签名不同但数量不下降）），用于验证单调性停机；回归覆盖由 T1 模板承担。
+- `src/eir/loop.py`：报告新增 `restored` 证据段（G18/G20 判据直接可读）：非收敛且未保留外部改动时 `{restored, rawHash, beforeRawHash, equal}`（`restored=true` 表示 loop 层真正调用了基线恢复——执行器各轮失败已自行回滚时通常为 `false` 但 `equal=true`）；并发修改/回滚失败时附 `preservedExternal`/`rollbackFailed`；收敛态同样记录 `rawHash/beforeRawHash/equal`（收敛后 `equal=false`）。CLI `eir loop` 汇总新增 `exitCode` 与 `restored` 字段。
+- 案例脚本：
+  - `cases/e4-no-converge/request.md` + `run.py`/`run.sh`：临时副本上 `eir loop --max-iters 3`，断言 state/code/exitCode/rounds=3/blockedBy/三轮 `ROLLED_BACK`/r1 2 条失败、r2 1 条、r3 1 条、`restored.equal` 与磁盘 `raw_hash` 回到基线；
+  - `cases/g20-closure/run.py`/`run.sh`：临时副本上调用 `loop.run_loop`（`plan_fn` 注入）：r1 用 T1 模板被 `current_limit` 拦截回滚；r2 给出 schema 合法但触碰 `C1`（不在失败断言闭包内）的 `set_property` 变更单 → 写入前被 `E_OUT_OF_CLOSURE` 拒绝，r2 `changeset=None`、零写入、`restored.equal=true`。
+
+**② 真实客户端实跑（2026-12-20，三段串联共 11 分 54 秒，均 exit 0）**
+
+```
+python cases/e4-no-converge/run.py --out .eir_tmp/e4-out
+E4  e4-no-converge     PASS  rounds=3  code=E_NOT_CONVERGING  blocked=POWER_INDICATOR.polarity  restored.raw_hash==before
+G20 monotonicity       PASS  r1 failures=2 (current_limit+polarity) -> r2 failures=1 (current_limit) -> r3 failures=1 (polarity, different signature) -> stop
+
+python cases/g20-closure/run.py --out .eir_tmp/g20-out
+G20 closure            PASS  r1 ROLLED_BACK -> r2 E_OUT_OF_CLOSURE rejected before apply (changeset=None, exit=3, zero write)
+
+python cases/t1-indicator/run.py --out .eir_tmp/t1-out
+T1  indicator-loop     PASS  rounds=2  r1:POWER_INDICATOR.current_limit-FAIL  r2:COMMITTED
+T1  replay             PASS  rounds=2  r1:ROLLED_BACK(run+diagnosis hash)  r2:COMMITTED(semantic+postconditions)
+```
+
+- **E4/G18（不收敛有界）**：`ok=false, state=NOT_CONVERGED, code=E_NOT_CONVERGING, exitCode=1, rounds=3, notConverged=true, blockedBy=["POWER_INDICATOR.polarity"]`；
+  - r1 `ROLLED_BACK` / `E_POSTCONDITION_FAILED`，failed=`[POWER_INDICATOR.current_limit, POWER_INDICATOR.polarity]`，diagnosisSignature `sha256:1076692d…`；
+  - r2 `ROLLED_BACK`，failed=`[POWER_INDICATOR.current_limit]`，diagnosisSignature `sha256:56366213…`（与 T1 r1 同签名，证明同一条 `current_limit` 诊断在两处一致）；
+  - r3 `ROLLED_BACK`，failed=`[POWER_INDICATOR.polarity]`，diagnosisSignature `sha256:497f46cc…`（签名变化但失败数 1 未严格下降 → 第 3 轮触发 `E_NOT_CONVERGING` 停机）；
+  - `restored={"restored": false, "rawHash": "sha256:41f0bc10fd34b4fec6c3053c41925a02b302c425616706353d909db497133474", "beforeRawHash": 同值, "equal": true}`（每轮失败由执行器逐字节回滚，loop 层复核一致）。
+- **G20③（闭包越界拒绝）**：`state=INVALID, code=E_OUT_OF_CLOSURE, exitCode=3, rounds=2`；r1 `ROLLED_BACK`；r2 `outcome={state: INVALID, errorCode: E_OUT_OF_CLOSURE, detail: {violations: [{seq: 1, op: set_property, ref: C1}], closure: {blocks: [POWER_INDICATOR], refs: [LED1, LED2, R1], nets: [3V3, GND, LED_A]}}}`，r2 `changeset=None`（未进入 apply），`restored.equal=true`。
+- **T1/G17+G19 复跑（当前代码）**：loop `PASSED`、`rounds=2`、r1 `ROLLED_BACK`（`current_limit`，签名 `56366213…`）、r2 `COMMITTED`；`restored` 记录收敛态 `rawHash=sha256:cba1fa7a…`（与基线 `41f0bc10…` 不同，符合预期）；replay `ok=true, rounds=2`：r1 回放 `ROLLED_BACK/E_POSTCONDITION_FAILED` 且 diagnosisHash 与记录一致，r2 `COMMITTED` 且 semantic/intent/protected 与 5 条后置条件（bom_delta/intent_pass/regression_pass/protected_unchanged/diff_allowlist）全部一致。
+
+**③ 单测（新增 4 项，全仓 162 项通过）**
+
+- `tests/test_planner.py`：E4 r1 生成 7 op（含 `disconnect_pin LED1.1/LED1.2` 与反接、`blockUpdates [LED2]`、`bom_delta +1`、无 `regression_pass`）；E4 r2/r3 由诊断 `failedCount` 选 `led2_only` / `led1_reverse` 且 `bom_delta` 期望随轮变化；
+- `tests/test_loop.py`：E4 模板 + 假执行器按变更单内容返回 2→1→1 失败，完整验证 `E_NOT_CONVERGING`、`rounds=3`、每轮 `failedAssertions`、`blockedBy`、`restored.equal`；另一项验证 r1 1 条 `current_limit` → r2 1 条 `polarity`（签名不同但数量未下降）在 `rounds=2` 触发 `E_NOT_CONVERGING`（此前缺少该单调性反例）；原有同签名 `E_SIGNATURE_STUCK`（`rounds=2`）与闭包越界 `E_OUT_OF_CLOSURE`（第二轮零 apply）继续通过。
+
+**④ G17–G20 证据对照**
+
+| 验收项 | 判据 | 证据 |
+|---|---|---|
+| G17 自主纠错 ≥1 轮 | 轨迹 `rounds>=2`，r1 不通过、rN 通过 | T1 实跑 loop `rounds=2`（r1 `current_limit` 回滚 → r2 `COMMITTED`）；matrix T1 实跑同样 `rounds=2`（API-22） |
+| G18 收敛有界（E4） | 达 `max_iters` 即停；`not_converged=true`；回滚且 `restored.raw_hash == before.raw_hash` | E4 实跑 `rounds=3, E_NOT_CONVERGING, notConverged=true, restored.equal=true` |
+| G19 轨迹可复现 | 失败轮 errorCode+diagnosisHash 一致；提交轮 semantic/intent/protected 与后置条件一致 | T1 replay 实跑 `ok=true, rounds=2`（API-19 与本次复跑一致） |
+| G20① 单调性 | 失败断言数须严格下降，否则停机 | E4 实跑 2→1→1 时第 3 轮停；单测覆盖 1→1（不同签名）第 2 轮停 |
+| G20② 同签名 | 同一诊断签名连续两轮即停 | 单测 `E_SIGNATURE_STUCK`（stuck plan, rounds=2） |
+| G20③ 闭包限制 | 修正轮越界返回 `E_OUT_OF_CLOSURE` 并拒绝（零写入） | `cases/g20-closure/run.py` 实跑 `exit=3, changeset=None, zero write`；单测 escaping plan 第二轮零 apply |
+| G11 诊断回喂 | 诊断结构可直接作为下一轮输入 | T1 r2 由 `current_limit` 诊断加电阻；E4 r2/r3 由 `rule/failedCount` 选轮次变体 |
