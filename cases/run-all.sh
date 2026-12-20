@@ -5,8 +5,8 @@
 # Notes:
 #   - every case runs on a throwaway copy; the repo baseline is never modified;
 #   - full run takes roughly 20 minutes on the current client (headless open ~20-30 s);
-#   - not scripted yet (reported as SKIP in docs): E2 (unresolvable part number),
-#     T3 (optional supply change), `eir export`, `selftest`, real multi-model cells (M4).
+#   - not scripted yet (reported as SKIP in docs): T3 (optional supply change),
+#     `eir export`, `selftest`, real multi-model cells (M4).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -55,6 +55,7 @@ step e4           python cases/e4-no-converge/run.py
 step g20-closure  python cases/g20-closure/run.py
 step fault        python cases/fault/run.py
 step anomalies    python cases/anomalies/run.py
+step e2           python cases/e2-unresolvable/run.py
 step golden       python cases/golden/run.py
 
 if [ "$WITH_MATRIX" -eq 1 ]; then

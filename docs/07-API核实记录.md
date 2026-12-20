@@ -839,3 +839,51 @@ T1  replay             PASS  rounds=2  r1:ROLLED_BACK(run+diagnosis hash)  r2:CO
 - **E3** 自然回滚（T1 r1，`intent_pass` FAIL）：exit 1，`E_POSTCONDITION_FAILED`，`rolledBack=true, terminal=rolled_back`，`restoredRawHash == before raw`（G14/E3）。
 
 > 运行时间：N1 → anomalies → golden → fault 串联共 11 分 55 秒（T2 单独 1 分 55 秒）；全部子例 exit 0。
+
+---
+
+## API-25 · E2 真实库查询补跑：`LIB_Device.search` 实测、`library.py` 预检与 `E_UNRESOLVABLE`（2026-12-20）
+
+**① 真实库查询事实（客户端 4.1.128，2026-12-20 实测）**
+
+- `eda.lib_Device.search(key, libraryUuid?, classification?, symbolType?, itemsOfPage, page)`（beta，模糊搜索）返回 `ILIB_DeviceSearchItem[]`，字段含 `name / uuid / libraryUuid / footprintName / symbolName` 与 `otherProperty['Manufacturer Part'] / ['Supplier Part']`；冷启动可能抛 `DOCUMENT_NOT_READY`（重试可恢复，本机休眠 800 ms ×6 内均成功）。
+- `eda.lib_Device.searchByProperties({name: ...})` 在本机实测**不可靠**：对 `STM32H750VBT6` / `KT-0603R` / `0603WAF1001T5E` 三个查询都返回无关的 `PESD5V0S1BB-QX`、`YZ137715048P-01`、`GC4693-C35YA` 等条目 → 不作为「是否存在」的精确判据；精确存在性由 `search` 结果本地按 `name` / `Manufacturer Part` / `Supplier Part` 等值（忽略大小写）判定。
+- `eda.lib_Device.get(deviceUuid, libraryUuid?)`（beta）用于 `device` UUID 目标的存在性检查。
+- **真实查询结果（系统库 `0819f05c4eef4c71ace90d822a990e87`）**：
+
+| 查询串 | 结果 |
+|---|---|
+| `STM32H750VBT6` | **存在**：`uuid=245fd491c0ed4ba48262c4da7dd784fc`，MPN `STM32H750VBT6`，LCSC `C404010`，封装 `LQFP-100_L14.0-W14.0-P0.50-LS16.0-BL`；另有 `STM32H750VBT6TR`（`d109736cb7604206ad111743ae780489`，`C2969869`） |
+| `KT-0603R`（T1 LED） | 存在：`uuid=044668f4d8a64015bfbf32f95a0f5c4c`，`C2286`，`LED-SMD_L1.6-W0.8-R-RD` |
+| `0603WAF1001T5E`（T1 电阻） | 存在：`uuid=18db11499a04403ba8c98e2f7a687fbc`，`C21190`，`R0603` |
+| `STM32H750VBT6-NOPE` / `STM32H799ZIT6` / `EIR-NO-SUCH-PART-9999` | 模糊搜索 `0` 条；对 `STM32H750VBT6-NOPE` 取首段字母数字关键词 `STM32H750VBT6` 回退搜索得 2 条候选（`STM32H750VBT6`、`STM32H750VBT6TR`） |
+
+> **结论（更新 docs/04 旧假设）**：原 E2 设计写「换 STM32H750VBT6（库中无）」，但**当前真实系统库已包含 STM32H750VBT6（C404010）**，不能再作为「不可解析」负例；E2 负例改用真实查询确认不存在的 `STM32H750VBT6-NOPE`，并把 `STM32H750VBT6` / `STM32H750VBT6TR` 作为候选列出（`STM32H750VBT6` 同时作为正例探针证明库查询可用）。
+
+**② 实现（`src/eir/library.py` + `executor.py` 预检）**
+
+- `library.collect_library_targets(changeset, scope)`：只收集 `ensure_component` / `replace_component` 的库目标（`name` 或 `device`），按（device 或 name，libraryUuid）去重；`libraryUuid` 取 op 自带 → scope 默认 → `0819…e87`。
+- JS 解析（一次 invoke 批量处理）：`device` 目标先 `lib_Device.get`；`name` 目标 `lib_Device.search(name, lib, …, 12, 1)`，精确匹配 `name` / `Manufacturer Part` / `Supplier Part`；无精确命中则候选=全串模糊结果，若为空则取首段字母数字 token 作回退关键词再搜一次（记录 `fallbackKeyword`）；查询异常（含 `DOCUMENT_NOT_READY` 重试耗尽）作为 `error` 返回。
+- `library.preflight_changeset(cli, session_id, changeset, scope)`：在 `apply_transaction` 打开会话并校验工程一致后、**执行任何 op 之前**调用：
+  - 有未解析目标 → 抛 `E_UNRESOLVABLE`（exit 3），`detail={stage:"preflight", writes:0, targets:[{op,seq,ref,name,device,libraryUuid,candidates,fallbackKeyword}], candidates:{目标:[候选名]}}`；
+  - 库查询失败 → 抛 `E_LIBRARY_UNAVAILABLE`（exit 2，BLOCKED），`detail={stage:"preflight", writes:0, errors:[...]}`，不把查询故障伪装成「库里没有」；
+  - 预检失败且尚未执行任何 op 时，`executor` 关闭会话后删除未使用的备份目录并直接抛出该错误（无回滚噪声、零写入）；op 级 `E_UNRESOLVABLE` 统一映射为 exit 3。
+- `library.query_targets(project, names, library_uuid?, exe?)`：只读打开临时副本一次会话，供 E2 脚本做正/负例真实库探针。
+
+**③ E2 脚本与真实实跑（`cases/e2-unresolvable/run.py`，1 分 13.8 秒，exit 0）**
+
+```
+[e2] real library query (STM32H750VBT6 / STM32H750VBT6-NOPE) ...
+[e2] snapshot + plan ...
+[e2] apply (expect preflight E_UNRESOLVABLE, zero write) ...
+E2  unresolvable         PASS  E_UNRESOLVABLE (exit 3)  target=STM32H750VBT6-NOPE  candidates=['STM32H750VBT6', 'STM32H750VBT6TR']  zero write
+E2  library-probe        PASS  real library: STM32H750VBT6 -> C404010 (resolved); STM32H750VBT6-NOPE -> unresolved, fallback keyword STM32H750VBT6
+```
+
+- 库探针（同一会话真实查询）：`STM32H750VBT6` resolved=true、`supplierPart=C404010`；`STM32H750VBT6-NOPE` resolved=false、`fallbackKeyword=STM32H750VBT6`、候选含 `STM32H750VBT6` 与 `STM32H750VBT6TR`；探针前后工程 raw/文件清单不变。
+- 变更单：`ensure_component U2 name=STM32H750VBT6-NOPE libraryUuid=0819…` 且 `blockUpdates` 归入 `LDO_RAIL`（孤儿规则通过，schema 合法，`eir plan` exit 0）。
+- `eir apply` 实跑：**exit 3**，`error.code=E_UNRESOLVABLE`，`detail.stage=preflight`、`detail.writes=0`、`detail.candidates={"STM32H750VBT6-NOPE": ["STM32H750VBT6","STM32H750VBT6TR"]}`、`targets[0].fallbackKeyword="STM32H750VBT6"`；工程 raw_hash 与文件清单同 pristine 基线（零写入），`backups/` 无残留。
+
+**④ 单测（`tests/test_library.py`，6 项；全仓 170 项通过）**：目标收集/去重与作用域默认库；预检成功路径（JS 含 `lib_Device.search` 与目标名）；未解析 → `E_UNRESOLVABLE`(3) + `stage=preflight/writes=0/candidates/fallbackKeyword`；库查询错误与 invoke 异常 → `E_LIBRARY_UNAVAILABLE`(2)，不误报不可解析；无 ensure/replace 目标时不触发库查询。
+
+**⑤ 回归确认（预检不破坏既有 ensure_component）**：接入 `library.preflight_changeset` 后复跑 `python cases/t1-indicator/run.py`（4 分 49 秒，exit 0）——`KT-0603R` / `0603WAF1001T5E` 均被真实库精确命中（见上表），r1 `current_limit` 回滚 → r2 `COMMITTED`，replay `ok=true, rounds=2` 一致；`cases/fault` 等使用 T1 r2 的路径同理由预检放行。

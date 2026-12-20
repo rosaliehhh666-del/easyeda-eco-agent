@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵 + M3 闭环收敛验收已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；E4 不收敛 `rounds=3` 触发 `E_NOT_CONVERGING` 并逐字节回滚、G20 闭包越界 `E_OUT_OF_CLOSURE` 零写入、T1 loop+replay 复跑一致；**M2 案例脚本化**：T2 删除蜂鸣器块（BOM `+0/-4`、网络 `+2/-5`、回归 4/4、`verify` 六段全 PASS、`set_no_connect` 降级入报告）、N1 回归反例（去 C2 → `RG-LDO` FAIL）、E1/E6（`E_NOT_SUPPORTED`/`E_ORPHAN_COMPONENT` 零写入）、F1–F6+E3/E5/E7 故障注入全 PASS、golden 包装与 `cases/run-all.sh` 落地；**164 项单测通过**；仅 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…22）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵 + M3 闭环收敛验收已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；E4 不收敛 `rounds=3` 触发 `E_NOT_CONVERGING` 并逐字节回滚、G20 闭包越界 `E_OUT_OF_CLOSURE` 零写入、T1 loop+replay 复跑一致；**M2 案例脚本化**：T2 删除蜂鸣器块（BOM `+0/-4`、网络 `+2/-5`、回归 4/4、`verify` 六段全 PASS、`set_no_connect` 降级入报告）、N1 回归反例（去 C2 → `RG-LDO` FAIL）、E1/E6（`E_NOT_SUPPORTED`/`E_ORPHAN_COMPONENT` 零写入）、F1–F6+E3/E5/E7 故障注入全 PASS、golden 包装与 `cases/run-all.sh` 落地；E2 按真实库查询补跑（`STM32H750VBT6` 已在库 `C404010` → 改用 `STM32H750VBT6-NOPE`，写前预检 `E_UNRESOLVABLE`(3) 列候选 `STM32H750VBT6`/`…TR`、零写入）；**170 项单测通过**；仅 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…22）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -146,6 +146,7 @@ python cases/g20-closure/run.py       # G20③：r2 越界操作在写入前被 
 python cases/t2-remove-block/run.py   # T2：删蜂鸣器块保测试点 + verify --trace
 python cases/n1-regression-neg/run.py # N1：去 C2 → RG-LDO 必须 FAIL
 python cases/anomalies/run.py         # E1/E6：越界/孤儿请求拒绝
+python cases/e2-unresolvable/run.py   # E2：真实库查询 → E_UNRESOLVABLE 列候选（零写入）
 python cases/fault/run.py             # F1–F6 + E3/E5/E7 故障注入
 python cases/golden/run.py            # G22 golden 回环
 
@@ -191,6 +192,7 @@ python -m eir.selftest --project <copy> --all
 | **T1** 模糊需求引发纠错（已实跑） | 「在 3V3 上加一个电源指示灯」（**不提限流电阻**） | r1：`POWER_INDICATOR.current_limit` FAIL（`no_bypass_path`）→ 回滚；r2：自动补 1k 电阻 → COMMITTED；`rounds=2`，replay r1 诊断哈希一致、r2 semantic/postconditions 一致 |
 | **I1–I6** 断言套件（已实跑） | `cases/intent/suite.yaml` 12 条内联夹具 | 12/12 correct、6/6 类型覆盖；正例 PASS、反例由本类型判 FAIL |
 | **N1** 回归反例 | 人为破坏 LDO 输出电容 | `RG-LDO` 必须 FAIL（防假测试） |
+| **E2** 不可解析（已实跑） | 换库中不存在的 `STM32H750VBT6-NOPE`（真实库查询确认） | `E_UNRESOLVABLE`（exit 3）、写前预检 `writes=0`、列候选 `STM32H750VBT6` / `STM32H750VBT6TR` |
 | **E3** 事务回滚 | 注入非法 changeset | `rolled_back=true`，`restored.raw_hash == before.raw_hash` |
 | **E4** 不收敛即停（已实跑） | 「把指示灯接到不存在的 12V 域」 | `rounds=3` 触发 `E_NOT_CONVERGING`、回滚 `restored.raw_hash == before.raw_hash`、`blockedBy=[POWER_INDICATOR.polarity]`，退出码 1 |
 | **F1–F6** 故障注入 | 读回不一致 / 持久化超时 / 网表失败 / 运行中人工修改 / 回滚中断 / 模型越权 | 分别回滚、降级标注、BLOCKED、零写入或中止；回滚中断 → 退出码 4 |
@@ -272,7 +274,8 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] M3 闭环收敛控制验收：E4 不收敛模板 + `cases/e4-no-converge/` 实跑（`rounds=3`、`E_NOT_CONVERGING`、`restored.raw_hash==before`）；`cases/g20-closure/` 实跑（r2 越界 `E_OUT_OF_CLOSURE` 零写入）；T1 loop+replay 复跑一致；`loop` 报告新增 `restored` 证据；单调性/同签名/闭包反例测试补齐（`docs/07` API-23）
 - [ ] `export` / `selftest`（仍为 `E_NOT_IMPLEMENTED` 占位）
 - [x] M2 案例脚本化：T2（`cases/t2-remove-block/`）、N1（`cases/n1-regression-neg/`）、E1/E6（`cases/anomalies/`）、F1–F6+E3/E5/E7（`cases/fault/`）、golden（`cases/golden/`）、一键 `cases/run-all.sh`（`docs/07` API-24）
-- [ ] 剩余：E2（不可解析料号）脚本、T3（可选）、`export`、`selftest`
+- [x] E2 真实库查询补跑：`src/eir/library.py` 写前预检 + `cases/e2-unresolvable/run.py`（真实库：`STM32H750VBT6` 现为 `C404010`；负例 `STM32H750VBT6-NOPE` → `E_UNRESOLVABLE`(3)、候选 `STM32H750VBT6`/`STM32H750VBT6TR`、零写入；`docs/07` API-25）
+- [ ] 剩余：T3（可选）、`export`、`selftest`
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
 - [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
 - [x] `cases/_baseline/blocks.yaml`：4 个功能块 / 8 个 require（`path_matches`、`no_bypass_path`、`nets_not_equivalent`、`all`）；`eir snapshot --blocks` 两次一致，intent `sha256:42593038…`（`docs/07` API-16）

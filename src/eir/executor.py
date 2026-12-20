@@ -24,12 +24,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import assertions, changeset as changeset_mod, diff as diff_mod, regression, snapshot
+from . import assertions, changeset as changeset_mod, diff as diff_mod, library as library_mod, regression, snapshot
 from .adapter import AdapterError, LcedaCLI, resolve_project_index
 from .errors import (
     E_ADAPTER_UNAVAILABLE,
     E_BASELINE_DRIFT,
     E_CONCURRENT_MODIFICATION,
+    E_LIBRARY_UNAVAILABLE,
     E_NETLIST_UNAVAILABLE,
     E_OPERATION_FAILED,
     E_PERSIST_FAILED,
@@ -38,6 +39,7 @@ from .errors import (
     E_READBACK_MISMATCH,
     E_ROLLBACK_FAILED,
     E_SNAPSHOT_FAILED,
+    E_UNRESOLVABLE,
     E_UNSUPPORTED_PROJECT_MODE,
     EXIT_BLOCKED,
     EXIT_FAIL,
@@ -1166,6 +1168,9 @@ def apply_transaction(
                 "opened editor project differs from the snapshot project",
                 exit_code=EXIT_INVALID_INPUT,
             )
+        # Real library lookup for every ensure/replace target before any write:
+        # unresolved targets raise E_UNRESOLVABLE (exit 3, candidates listed).
+        library_mod.preflight_changeset(cli, session_id, changeset, scope)
         persist_info = _execute_session_operations(
             cli,
             session_id,
@@ -1193,7 +1198,10 @@ def apply_transaction(
             },
         )
     except EirError as exc:
-        failure = exc
+        if exc.code == E_UNRESOLVABLE and exc.exit_code != EXIT_INVALID_INPUT:
+            failure = EirError(exc.code, exc.message, exit_code=EXIT_INVALID_INPUT, detail=exc.detail)
+        else:
+            failure = exc
     except AdapterError as exc:
         failure = EirError(E_OPERATION_FAILED, f"adapter failure: {exc}", exit_code=EXIT_FAIL)
     except Exception as exc:  # noqa: BLE001
@@ -1212,6 +1220,14 @@ def apply_transaction(
         # external edit.  Backup stays on disk for manual recovery.
         raise concurrent_error
     if failure is not None:
+        if not op_results and failure.code in (E_UNRESOLVABLE, E_LIBRARY_UNAVAILABLE):
+            # Preflight rejection before any write: drop the unused backup and
+            # surface the machine-readable error (no rollback noise).
+            try:
+                shutil.rmtree(backup_dir, ignore_errors=True)
+            except OSError:
+                pass
+            raise failure
         _rollback_or_raise(project_root, backup_dir, failure, op_results, before, inject)
 
     # Session is closed.  Verify the final on-disk state and postconditions.
