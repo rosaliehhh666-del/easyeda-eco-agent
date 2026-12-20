@@ -212,3 +212,34 @@
 `SCH_SourcePrimitiveComponent.remove({ primitiveId, withWires: true })` 可连带删除该器件走线（本轮用它清掉 24 段旧线）。但界面明确警告：**删除会丢失 `Unique ID`（`gge<N>`），与已有 PCB 的关联随之断开**。本轮 PCB 尚为 0 器件、无关联可断，故安全；若 PCB 已有器件，**必须用 `replace`**，不能用 remove+add。
 
 **⑥ 结果**：PCB `PCB1_1` 导入 17 器件（BT1/C1–C5/J1/LED1/R1–R7/U1/U2），每个引脚都带网络（`pcb_Net.getNetlist` 的 `pinInfoMap[].net` 正常），`pcb_Document.save()` 返回 `true`。导入按器件坐标块状摆放（x 190–1267, y −280–−1616），还没有板框，未布线。
+
+---
+
+## API-9 · 能否由 CLI 新建「本地文件夹 `.eprj3` 工程」？（2026-12-20 只读核查）
+
+**① CLI 层：没有新建工程命令/参数**
+
+- `lceda-pro --help` 命令全集：`activate / open / stop / doctor / session / mode / invoke / functions / doc / format`；**无 `new` / `create`**。
+- `lceda-pro open [--path <value>] [--headless <boolean>]`：`--path` 是"打开已有工程（.eprj/.eprj2/.eprj3/.elib）"；省略 `--path` 只是打开空编辑器（无工程）。帮助原文：`.eprj3 folder projects stay in two-way sync with the editor (disk edits reload automatically, editor saves land on disk automatically)`。
+- `--search new|create|project|local|folder` 均无新建本地工程命令。
+
+**② 运行模式：当前为 ONLINE，且 CLI 不能切走**
+
+- `lceda-pro mode query` → `{"mode":"ONLINE"}`。
+- `lceda-pro mode switch --help` 原文：`Online mode cannot be switched (neither as target nor while it is the current mode)`，且切换是全局的（所有窗口一起变）。
+- 配置文件 `%APPDATA%\LCEDA\client\config.json` 仅两个键：`runMode: "online"`、`dataDir: "D://lceda-data"`。
+
+**③ 工程 API 层：`createProject` 无路径参数，`fileFormat` 只在离线/半离线生效**
+
+- `eda.dmt_Project` 共 13 个方法：`openProject / createProject / modifyProjectFriendlyName / modifyProjectDescription / modifyProjectCollaborationMode / moveProject / moveProjectToFolder / copyProject / getAllProjectsUuid / getProjectInfo / getCurrentProjectInfo / deleteProject / waitForReady / getReadyState`——**没有本地路径创建、另存为本地之类的接口**。
+- `createProject(projectFriendlyName, projectName?, teamUuid?, folderUuid?, description?, collaborationMode?, fileFormat?)`：`fileFormat` 可传 `eprj2` / `eprj3`，原文"**仅在客户端半离线或全离线模式下生效**；离线模式下返回 UUID 不代表指定格式已生效，请核对生成文件扩展名"。
+- `openProject(projectUuid)` 只按 UUID 打开。
+
+**④ 结论与两条可行路径**
+
+- 在 **ONLINE** 下，CLI 没有"新建本地文件夹工程"的参数；必须先在 GUI 切到半离线/离线，才能让 `createProject(..., 'eprj3')`（或 GUI 新建）落成 `.eprj3` 文件夹。
+- 另一条不依赖切模式的路：按官方格式直接产出一个 `.eprj3` 文件夹再 `open --path`。依据：
+  - `lceda-pro doc format --surface` 自述："查询嘉立创 EDA 客户端离线模式 eprj3 本地文件格式；**可用于快速、直接生成工程文件**"；
+  - 官方仓库 `easyeda/easyeda-eprj3-format`（MIT）：文件夹结构为 `<Project>/<Project>.eprj3`（索引）+ `sch/<schematic>/<sheet>.esch2` + `<schematic>.ecfg` + `.evar` + `pcb/<pcb>.epcb2`；
+  - `easyeda/easyeda-format-skill`（MIT，skill_zh-cn / skill_en）提供类型文档、JSON Schema 与 `validate-source.js`；本机另有 `lceda-pro format validate --file <f>`。
+- **未测**：ONLINE 模式下 `open --path <已有 .eprj3 文件夹>` 是否能打开/同步（下一步实测项）。
