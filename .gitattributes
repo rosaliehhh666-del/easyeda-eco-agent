@@ -1,0 +1,2 @@
+# 基线工程的源文件必须保持 LF 字节：换行转换会改变 raw_hash 与逐字节回滚比对
+cases/_baseline/board/** text eol=lf
