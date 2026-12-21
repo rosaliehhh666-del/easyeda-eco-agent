@@ -434,21 +434,7 @@ def check_protected(
 
 
 def _bom_delta(objects_diff: dict[str, Any]) -> dict[str, Any]:
-    comps = objects_diff.get("components") or {}
-    changed = list(comps.get("changed") or [])
-    replace_count = sum(
-        1
-        for item in changed
-        if any(field in ("device", "symbol", "footprint") for field in (item.get("fields") or []))
-    )
-    return {
-        "add": len(comps.get("added") or []),
-        "remove": len(comps.get("removed") or []),
-        "replace": replace_count,
-        "changed": changed,
-        "added": list(comps.get("added") or []),
-        "removed": list(comps.get("removed") or []),
-    }
+    return diff_mod.bom_delta(objects_diff)
 
 
 def file_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:

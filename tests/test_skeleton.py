@@ -118,14 +118,14 @@ class CliSkeletonTest(unittest.TestCase):
     def test_version_string(self) -> None:
         self.assertTrue(__version__)
 
-    def test_stub_command_reports_not_implemented(self) -> None:
+    def test_export_without_inputs_is_invalid(self) -> None:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code = cli.main(["export", "--project", "whatever"])
-        self.assertEqual(code, errors.EXIT_FAIL)
+            code = cli.main(["export", "--bom"])
+        self.assertEqual(code, errors.EXIT_INVALID_INPUT)
         payload = json.loads(buf.getvalue())
         self.assertFalse(payload["ok"])
-        self.assertEqual(payload["error"]["code"], errors.E_NOT_IMPLEMENTED)
+        self.assertEqual(payload["error"]["code"], errors.E_INVALID_INPUT)
 
     def test_doctor_with_missing_exe_is_blocked(self) -> None:
         buf = io.StringIO()
@@ -136,12 +136,12 @@ class CliSkeletonTest(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["error"]["code"], errors.E_ADAPTER_UNAVAILABLE)
 
-    def test_selftest_stub(self) -> None:
+    def test_selftest_requires_a_selection(self) -> None:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             code = selftest.main([])
-        self.assertEqual(code, errors.EXIT_FAIL)
-        self.assertEqual(json.loads(buf.getvalue())["error"]["code"], errors.E_NOT_IMPLEMENTED)
+        self.assertEqual(code, errors.EXIT_INVALID_INPUT)
+        self.assertEqual(json.loads(buf.getvalue())["error"]["code"], errors.E_INVALID_INPUT)
 
 
 if __name__ == "__main__":

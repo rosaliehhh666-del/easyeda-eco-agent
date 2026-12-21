@@ -1,120 +1,70 @@
 """``eir`` command line entry point.
 
-Implemented: ``doctor``, ``snapshot``, ``plan``, ``apply``, ``verify``,
-``golden``, ``intent lint|run|test``, ``regression run``, ``loop``, ``replay``,
-``matrix``.  ``export`` (BOM/manufacture data) is still registered as an
-explicit ``E_NOT_IMPLEMENTED`` stub so callers get a machine-readable answer.
+Commands: ``doctor``, ``snapshot``, ``plan``, ``apply`` (``--replay`` included),
+``diff``, ``verify``, ``export``, ``golden``, ``intent lint|run|test``,
+``regression run``, ``loop``, ``replay``, ``matrix``, ``selftest``.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 from . import __version__, assertions, executor, golden, intenttest, loop as loop_mod, planner, regression, snapshot
 from . import blocks as blocks_mod
+from . import capabilities as capabilities_mod
+from . import changeset as changeset_mod
+from . import diff as diff_mod
+from . import export as export_mod
 from . import matrix as matrix_mod
+from . import replay as replay_mod
 from . import report as report_mod
+from . import selftest as selftest_mod
 from . import verify as verify_mod
-from .adapter import (
-    MIN_CLIENT_VERSION,
-    AdapterError,
-    LcedaCLI,
-    find_exe,
-    format_version,
-    is_local_folder_project,
-    parse_version,
-    resolve_project_index,
-)
+from .adapter import AdapterError, resolve_project_index
 from .errors import (
     E_ADAPTER_UNAVAILABLE,
     E_INVALID_INPUT,
-    E_NOT_IMPLEMENTED,
     E_PROJECT_NOT_FOUND,
+    E_REPLAY_MISMATCH,
+    E_ROLLBACK_FAILED,
     E_SNAPSHOT_FAILED,
     E_UNSUPPORTED_PROJECT_MODE,
     EXIT_BLOCKED,
     EXIT_FAIL,
     EXIT_INVALID_INPUT,
     EXIT_OK,
+    EXIT_ROLLBACK_FAILED,
     EirError,
 )
 
-_STUB_COMMANDS: dict[str, str] = {
-    "export": "export BOM / manufacture data",
-}
-
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
-    exe = find_exe(args.exe)
-    if exe is None:
-        raise EirError(
-            E_ADAPTER_UNAVAILABLE,
-            "lceda-pro executable not found; pass --exe PATH or set EIR_LCEDA_PRO_EXE",
-            exit_code=EXIT_BLOCKED,
-        )
-    try:
-        cli = LcedaCLI(exe)
-        doc = cli.doctor()
-        mode = cli.mode()
-    except AdapterError as exc:
-        raise EirError(E_ADAPTER_UNAVAILABLE, str(exc), exit_code=EXIT_BLOCKED) from exc
-
-    dv = doc.get("value") or {}
-    bridge_version = dv.get("bridgeVersion")
-    version = parse_version(bridge_version)
-    version_ok = bool(version and version >= MIN_CLIENT_VERSION)
-    connected = bool(dv.get("connected"))
-    version_match = bool(dv.get("versionMatch"))
-    mode_value = (mode.get("value") or {}).get("mode")
-
-    project_mode: str | None = None
-    if args.project:
-        project_mode = "local-folder" if is_local_folder_project(args.project) else "unsupported"
-
-    # Capability probes for source/netlist land with snapshot/executor (M1 W1-W3);
-    # until then they are explicitly "unknown", never "available".
-    manifest = {
-        "schema": "capabilities/1",
-        "client": {
-            "version": format_version(version),
-            "rawVersion": bridge_version,
-            "distribution": "lceda-pro",
-            "cliCapable": version_ok,
-        },
-        "editor": {
-            "connected": connected,
-            "versionMatch": version_match,
-            "endpoint": dv.get("endpoint"),
-            "mode": mode_value,
-            "activeKind": None,
-            "projectMode": project_mode,
-        },
-        "capabilities": {
-            "source.read": {"state": "unknown", "critical": True},
-            "source.write": {"state": "unknown", "critical": True},
-            "netlist.export": {"state": "unknown", "critical": True},
-            "bom.export": {"state": "unknown", "critical": False},
-            "persist.barrier": {"state": "unknown", "critical": False},
-            "canvas.barrier": {"state": "unknown", "critical": False},
-            "pin.geometry": {"state": "unknown", "critical": False},
-            "pcb.readonly": {
-                "state": "unavailable",
-                "critical": False,
-                "reason": "PCB source API is alpha; read-only protection defaults to SKIP",
-            },
-        },
-        "degraded": [],
-        "note": "M1 W1 skeleton: client/bridge probed; capability states land with snapshot/executor probes",
-    }
+    manifest = capabilities_mod.collect_manifest(
+        args.project,
+        exe=args.exe,
+        probe=bool(getattr(args, "probe", False)),
+        editor=bool(getattr(args, "editor", False)),
+    )
     text = json.dumps(manifest, ensure_ascii=False, indent=2)
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(text + "\n", encoding="utf-8")
     print(text)
-    return EXIT_OK if (version_ok and connected and version_match) else EXIT_BLOCKED
+
+    client = manifest.get("client") or {}
+    editor = manifest.get("editor") or {}
+    probe = manifest.get("probe") or {}
+    ok = bool(client.get("cliCapable") and editor.get("connected") and editor.get("versionMatch"))
+    if ok and getattr(args, "editor", False):
+        ok = editor.get("activeKind") == "schematic"
+    if ok and probe.get("performed"):
+        ok = not (manifest.get("blockedBy") or {}).get("criticalCapabilities")
+    return EXIT_OK if ok else EXIT_BLOCKED
 
 
 def _cmd_snapshot(args: argparse.Namespace) -> int:
@@ -296,26 +246,180 @@ def _load_json_file(path: str, what: str) -> dict:
 
 def _cmd_apply(args: argparse.Namespace) -> int:
     changeset = _load_json_file(args.changeset, "changeset")
+    replay_mode = bool(getattr(args, "replay", False))
+    reference_path = getattr(args, "reference", None)
+    if reference_path and not replay_mode:
+        raise EirError(E_INVALID_INPUT, "--reference is only valid with --replay", exit_code=EXIT_INVALID_INPUT)
+    if replay_mode and args.inject:
+        raise EirError(E_INVALID_INPUT, "--replay cannot be combined with --inject", exit_code=EXIT_INVALID_INPUT)
+    reference = replay_mod.load_apply_reference(reference_path) if reference_path else None
+
+    # With --reference a mismatch must leave the project untouched: keep our own
+    # pre-apply copy and restore it if the replay differs from the recording.
+    pre_root: Path | None = None
+    pre_tmp: Path | None = None
+    pre_backup_dir: Path | None = None
+    if replay_mode and reference is not None:
+        try:
+            index = resolve_project_index(args.project)
+        except AdapterError as exc:
+            raise EirError(E_PROJECT_NOT_FOUND, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+        pre_root = index.parent
+        pre_tmp = Path(tempfile.mkdtemp(prefix="eir-replay-pre-"))
+        pre_backup_dir = pre_tmp / "backup"
+        try:
+            executor.backup_project(pre_root, pre_backup_dir)
+        except Exception:
+            shutil.rmtree(pre_tmp, ignore_errors=True)
+            raise
+
     try:
-        report = executor.apply_transaction(
-            args.project,
-            changeset,
-            exe=args.exe,
-            blocks_path=args.blocks,
-            suite_path=args.suite,
-            backup_root=args.backup_root,
-            capabilities=_load_json_file(args.capabilities, "capabilities")
-            if getattr(args, "capabilities", None)
-            else None,
-            inject=args.inject,
+        try:
+            report = executor.apply_transaction(
+                args.project,
+                changeset,
+                exe=args.exe,
+                blocks_path=args.blocks,
+                suite_path=args.suite,
+                backup_root=args.backup_root,
+                capabilities=_load_json_file(args.capabilities, "capabilities")
+                if getattr(args, "capabilities", None)
+                else None,
+                inject=args.inject,
+            )
+        except EirError as exc:
+            _write_json_out(args.out, exc.to_dict())
+            raise
+        payload: dict = {"ok": True, **report}
+        if replay_mode:
+            section = replay_mod.build_replay_section(
+                payload,
+                reference,
+                referencePath=str(reference_path) if reference_path else None,
+            )
+            payload["replay"] = section
+            if reference is not None and not section.get("consistent"):
+                consistency = section.get("consistency") or {}
+                try:
+                    executor.restore_project(pre_root, pre_backup_dir)
+                except Exception as restore_exc:  # noqa: BLE001
+                    raise EirError(
+                        E_ROLLBACK_FAILED,
+                        f"replay mismatch and pre-apply restore failed: {restore_exc}",
+                        exit_code=EXIT_ROLLBACK_FAILED,
+                        detail={"replay": section},
+                    ) from restore_exc
+                restored_hash = snapshot.raw_hash(pre_root)
+                exc = EirError(
+                    E_REPLAY_MISMATCH,
+                    f"replayed result differs from the reference (consistency {consistency.get('rate')})",
+                    exit_code=EXIT_FAIL,
+                    detail={
+                        "changesetId": changeset.get("changesetId"),
+                        "rolledBack": True,
+                        "restoredRawHash": restored_hash,
+                        "replay": section,
+                    },
+                )
+                _write_json_out(args.out, exc.to_dict())
+                raise exc
+        _write_json_out(args.out, payload)
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    finally:
+        if pre_tmp is not None:
+            shutil.rmtree(pre_tmp, ignore_errors=True)
+
+
+def _cmd_diff(args: argparse.Namespace) -> int:
+    before = _load_snapshot_file(args.before)
+    after = _load_snapshot_file(args.after)
+    changeset = _load_json_file(args.changeset, "changeset") if getattr(args, "changeset", None) else None
+    if changeset is not None:
+        changeset_mod.validate(changeset)
+    before_blocks = before.get("blocks") if isinstance(before.get("blocks"), dict) else None
+    after_blocks = before_blocks
+    if before_blocks is not None and changeset is not None and changeset.get("blockUpdates"):
+        after_blocks = changeset_mod.apply_block_updates(before_blocks, changeset.get("blockUpdates") or [])
+    layers = verify_mod.four_layer_diff(
+        before,
+        after,
+        before_blocks=before_blocks,
+        after_blocks=after_blocks,
+    )
+    check = diff_mod.minimality(before, after, changeset)
+    ok = check.get("state") == "PASS"
+    report = {
+        "schema": "diff/v1",
+        "ok": ok,
+        "state": "PASS" if ok else "FAIL",
+        "exitCode": EXIT_OK if ok else EXIT_FAIL,
+        "changesetId": (changeset or {}).get("changesetId"),
+        "before": {"hashes": before.get("hashes")},
+        "after": {"hashes": after.get("hashes")},
+        "objects": layers["object"],
+        "layers": layers,
+        "minimality": check,
+    }
+    _write_json_out(args.out, report)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return int(report["exitCode"])
+
+
+def _cmd_export(args: argparse.Namespace) -> int:
+    wanted = {"bom": bool(getattr(args, "bom", False)), "gerber": bool(getattr(args, "gerber", False)), "step": bool(getattr(args, "step", False))}
+    if not any(wanted.values()):
+        raise EirError(
+            E_INVALID_INPUT,
+            "nothing to export; pass --bom (Gerber/STEP are reported SKIP in V1)",
+            exit_code=EXIT_INVALID_INPUT,
         )
-    except EirError as exc:
-        _write_json_out(args.out, exc.to_dict())
-        raise
-    payload = {"ok": True, **report}
-    _write_json_out(args.out, payload)
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return EXIT_OK
+    if bool(args.project) == bool(args.snapshot):
+        raise EirError(
+            E_INVALID_INPUT,
+            "provide exactly one of --project <dir> or --snapshot <snap.json>",
+            exit_code=EXIT_INVALID_INPUT,
+        )
+    changeset = _load_json_file(args.changeset, "changeset") if getattr(args, "changeset", None) else None
+    if not wanted["bom"]:
+        # Gerber/STEP are PCB-domain artifacts: V1 reports them SKIP without touching the project.
+        report = {
+            "schema": export_mod.SCHEMA,
+            "ok": False,
+            "state": "SKIP",
+            "exitCode": EXIT_BLOCKED,
+            "changesetId": (changeset or {}).get("changesetId"),
+            "bom": None,
+            "delta": None,
+            "deltaCheck": {"state": "SKIP", "reason": "BOM not requested"},
+            "requested": sorted(name for name, flag in wanted.items() if flag),
+            "skips": [dict(item) for item in export_mod.PCB_DOMAIN_SKIPS],
+        }
+        if getattr(args, "report", None):
+            _write_json_out(args.report, report)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return int(report["exitCode"])
+    after = _load_snapshot_file(args.after) if getattr(args, "after", None) else None
+    before = _load_snapshot_file(args.baseline) if getattr(args, "baseline", None) else None
+    report = export_mod.export_bom(
+        project=args.project,
+        snapshot=_load_snapshot_file(args.snapshot) if args.snapshot else None,
+        after=after,
+        before=before,
+        changeset=changeset,
+        out=args.out,
+        exe=getattr(args, "exe", None),
+    )
+    report["requested"] = sorted(name for name, flag in wanted.items() if flag)
+    report["exitCode"] = EXIT_OK if report.get("ok") else EXIT_FAIL
+    if getattr(args, "report", None):
+        _write_json_out(args.report, report)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return int(report["exitCode"])
+
+
+def _cmd_selftest(args: argparse.Namespace) -> int:
+    return selftest_mod.execute(args)
 
 
 def _cmd_plan(args: argparse.Namespace) -> int:
@@ -566,18 +670,6 @@ def _cmd_matrix(args: argparse.Namespace) -> int:
     return EXIT_OK if report.get("ok") else EXIT_FAIL
 
 
-def _cmd_stub(args: argparse.Namespace) -> int:
-    payload = {
-        "ok": False,
-        "error": {
-            "code": E_NOT_IMPLEMENTED,
-            "message": f"'{args.command}' is not implemented yet",
-        },
-    }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return EXIT_FAIL
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="eir",
@@ -590,8 +682,8 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
     doctor.add_argument("--out", help="write capabilities.json to this path")
     doctor.add_argument("--project", help="optional project path to classify projectMode")
-    doctor.add_argument("--probe", action="store_true", help="reserved: deeper source/netlist probes")
-    doctor.add_argument("--editor", action="store_true", help="reserved: active editor document probe")
+    doctor.add_argument("--probe", action="store_true", help="live read-only capability probe (with --project)")
+    doctor.add_argument("--editor", action="store_true", help="probe the active editor kind (requires --project)")
     doctor.set_defaults(func=_cmd_doctor)
 
     snap = sub.add_parser("snapshot", help="read-only snapshot + four hashes (docs/03 §2)")
@@ -621,8 +713,31 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("--backup-root", help="base directory for backups (default: <project_parent>/.eir/backups)")
     apply.add_argument("--inject", help="fault injection: readback_mismatch|persist_timeout|rollback_fail|netlist_export_fail|external_edit|external_edit_before")
     apply.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
+    apply.add_argument("--replay", action="store_true", help="offline replay mode: apply without any model call and report replay info (G4)")
+    apply.add_argument("--reference", help="with --replay: recorded transaction/v1 JSON (eir apply --out) to compare BOM/netlist/hash consistency against")
     apply.add_argument("--out", help="write transaction JSON report to this path")
     apply.set_defaults(func=_cmd_apply)
+
+    diff_p = sub.add_parser("diff", help="minimality + four-layer diff between two snapshots (G5)")
+    diff_p.add_argument("--before", required=True, help="baseline (before) snapshot JSON")
+    diff_p.add_argument("--after", required=True, help="after snapshot JSON")
+    diff_p.add_argument("--changeset", help="optional changeset/v1: allowed operations define the affected refs")
+    diff_p.add_argument("--out", help="write diff JSON report to this path")
+    diff_p.set_defaults(func=_cmd_diff)
+
+    export_p = sub.add_parser("export", help="export BOM (real getBomFile) and check its delta against bom_delta (G8)")
+    export_p.add_argument("--bom", action="store_true", help="export the BOM CSV")
+    export_p.add_argument("--gerber", action="store_true", help="request Gerber (reported SKIP: PCB domain, V1)")
+    export_p.add_argument("--step", action="store_true", help="request STEP (reported SKIP: PCB domain, V1)")
+    export_p.add_argument("--project", help="local .eprj3 project: live export via sch_ManufactureData.getBomFile('csv')")
+    export_p.add_argument("--snapshot", help="offline after snapshot JSON (alternative to --project; BOM derived from snapshot)")
+    export_p.add_argument("--after", help="optional after snapshot JSON when --project is live (avoids a second read)")
+    export_p.add_argument("--baseline", help="baseline snapshot JSON (before) to compute the delta")
+    export_p.add_argument("--changeset", help="changeset/v1 JSON whose postconditions.bom_delta is checked")
+    export_p.add_argument("--out", help="BOM CSV path (or directory; default <project>/.eir/exports/bom.csv)")
+    export_p.add_argument("--report", help="optional JSON summary output path")
+    export_p.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
+    export_p.set_defaults(func=_cmd_export)
 
     loop = sub.add_parser("loop", help="bounded plan -> apply -> diagnose convergence loop (docs/03 §6)")
     loop.add_argument("--project", required=True, help="local .eprj3 folder project (dir or index file)")
@@ -725,21 +840,18 @@ def build_parser() -> argparse.ArgumentParser:
     matrix_p.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
     matrix_p.set_defaults(func=_cmd_matrix)
 
-    for name, description in _STUB_COMMANDS.items():
-        stub = sub.add_parser(name, help=description, description=description)
-        stub.set_defaults(func=_cmd_stub)
+    selftest_p = sub.add_parser(
+        "selftest",
+        help="acceptance-table self-test: P1-P4, G1-G22, E1-E7, M1-M3 (same as 'python -m eir.selftest')",
+    )
+    selftest_mod.add_arguments(selftest_p)
+    selftest_p.set_defaults(func=_cmd_selftest)
 
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    # Stub commands accept arbitrary trailing arguments (documented CLI surface)
-    # so option-like flags reach the stub without argparse rejecting them.
-    if argv and argv[0] in _STUB_COMMANDS:
-        if any(token in ("-h", "--help") for token in argv[1:]):
-            build_parser().parse_args([argv[0], "--help"])  # argparse prints help and exits 0
-        return _cmd_stub(argparse.Namespace(command=argv[0], rest=argv[1:]))
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):

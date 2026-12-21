@@ -137,6 +137,18 @@ eir golden --project <copy>        # 读 → 原样写回 → 重读，semantic_
 | 3 | INVALID_INPUT（schema / 枚举 / `E_BASELINE_DRIFT` / 闭包越界） |
 | 4 | ROLLBACK_FAILED（独立终态，保留备份路径） |
 
+## 其他命令速查
+
+```bash
+eir diff   --before before.json --after after.json                # 四层差异 + minimality（未触碰 UUID/端点）
+eir export --project <copy> --after snap.json --changeset cs.json \
+           --bom --out export-out/                                # 真实 getBomFile('csv') + bom_delta；Gerber/STEP SKIP
+eir apply  --project <reset-copy> --changeset cs.json \
+           --replay --reference trajectory.json                   # 离线重放，BOM/网表/哈希一致率 100%
+eir doctor --probe --editor --out capabilities.json               # 实时能力三态探测 + activeKind=schematic
+eir selftest --project <copy> --all --format md --out selftest.json  # 36 项验收自检
+```
+
 ## 参考
 
 - 闭环、协议与断言：`docs/03-技术方案.md`

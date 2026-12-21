@@ -4,7 +4,7 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵 + M3 闭环收敛验收已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；E4 不收敛 `rounds=3` 触发 `E_NOT_CONVERGING` 并逐字节回滚、G20 闭包越界 `E_OUT_OF_CLOSURE` 零写入、T1 loop+replay 复跑一致；**M2 案例脚本化**：T2 删除蜂鸣器块（BOM `+0/-4`、网络 `+2/-5`、回归 4/4、`verify` 六段全 PASS、`set_no_connect` 降级入报告）、N1 回归反例（去 C2 → `RG-LDO` FAIL）、E1/E6（`E_NOT_SUPPORTED`/`E_ORPHAN_COMPONENT` 零写入）、F1–F6+E3/E5/E7 故障注入全 PASS、golden 包装与 `cases/run-all.sh` 落地；E2 按真实库查询补跑（`STM32H750VBT6` 已在库 `C404010` → 改用 `STM32H750VBT6-NOPE`，写前预检 `E_UNRESOLVABLE`(3) 列候选 `STM32H750VBT6`/`…TR`、零写入）；**170 项单测通过**；仅 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…22）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵 + M3 闭环收敛验收已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；E4 不收敛 `rounds=3` 触发 `E_NOT_CONVERGING` 并逐字节回滚、G20 闭包越界 `E_OUT_OF_CLOSURE` 零写入、T1 loop+replay 复跑一致；**M2 案例脚本化**：T2 删除蜂鸣器块（BOM `+0/-4`、网络 `+2/-5`、回归 4/4、`verify` 六段全 PASS、`set_no_connect` 降级入报告）、N1 回归反例（去 C2 → `RG-LDO` FAIL）、E1/E6（`E_NOT_SUPPORTED`/`E_ORPHAN_COMPONENT` 零写入）、F1–F6+E3/E5/E7 故障注入全 PASS、golden 包装与 `cases/run-all.sh` 落地；E2 按真实库查询补跑（`STM32H750VBT6` 已在库 `C404010` → 改用 `STM32H750VBT6-NOPE`，写前预检 `E_UNRESOLVABLE`(3) 列候选 `STM32H750VBT6`/`…TR`、零写入）；**补齐收尾命令并真实客户端实跑**：`eir diff`（四层差异 + `minimality` 未触碰 UUID/端点不变）、`eir export --bom`（真实 `getBomFile('csv')` 16 器件 + `bom_delta` 比对、Gerber/STEP SKIP）、`eir apply --replay`（BOM/网表/哈希一致率 100%）、`eir doctor --probe`（实时能力三态探测）、`eir selftest`（P1–P4/G1–G22/E1–E7/M1–M3 共 36 项验收自检）；**266 项单测通过**；真实多模型单元格待 M4 接入）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…26）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
 
 ---
 
@@ -179,8 +179,23 @@ eir golden --project <copy> --out golden-out/
 # 多 provider 兼容性矩阵（M1–M3：同一 commit + 同一案例集；--record 落盘逐格日志）
 eir matrix --cases cases/ --providers providers.yaml --record --out matrix-out/ --min-providers 1
 
-# 验收表自检（占位，待实现）
-python -m eir.selftest --project <copy> --all
+# 差异报告（G7/G5：before/after 快照或工程，四层差异 + minimality 未触碰判定）
+eir diff --before before.json --after after.json --out diff.json
+eir diff --project <copy> --baseline before.json --changeset changeset.json
+
+# BOM 导出（G8：真实 sch_ManufactureData.getBomFile('csv') + bom_delta 比对；Gerber/STEP SKIP）
+eir export --project <copy> --after after.json --changeset changeset.json --bom --out export-out/
+
+# 离线重放（G4/G19：--replay 比对 BOM/网表/四哈希一致率；--reference 提供提交轨迹）
+eir apply --project <reset-clean-copy> --changeset changeset.json \
+          --replay --reference trajectory.json --out replay.json
+
+# 能力探测（三态 available/degraded/unavailable + critical；--editor 要求 activeKind=schematic）
+eir doctor --probe --editor --out capabilities.json
+
+# 验收表自检（P1–P4 / G1–G22 / E1–E7 / M1–M3 共 36 项；--only 子集、--all 全量、--format md|json）
+eir selftest --project <copy> --only G9,G12,G17 --format md
+eir selftest --project <copy> --all --out selftest.json   # 全量真实客户端，耗时数十分钟
 ```
 
 退出码：`0=PASS`　`1=FAIL`　`2=BLOCKED`　`3=INVALID_INPUT`　`4=ROLLBACK_FAILED`（回滚失败为独立终态）。
@@ -272,10 +287,14 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] `eir golden`（G22）：真实客户端回环 16/16 器件原样写回，`semantic_hash`/`intent`/`protected` 不变、`raw_hash` 变化仅 `P1.esch2`；写回不完整或语义变化时自动按备份恢复并记 FAIL（`docs/07` API-21）
 - [x] `eir matrix`（M1–M3 机制）：provider 抽象（`builtin-template` 离线参考实现 + `command` 外部 LLM 适配器契约）、逐格隔离副本、`expect` 判定、`--record` 逐格日志（命令 / 模型版本 / 耗时 / 退出码）、`matrix.json/md/html`；`cases/matrix.yaml`（T1-indicator）+ `providers.yaml`（当前仅离线参考实现；真实多模型单元格留待 M4）（`docs/07` API-22）
 - [x] M3 闭环收敛控制验收：E4 不收敛模板 + `cases/e4-no-converge/` 实跑（`rounds=3`、`E_NOT_CONVERGING`、`restored.raw_hash==before`）；`cases/g20-closure/` 实跑（r2 越界 `E_OUT_OF_CLOSURE` 零写入）；T1 loop+replay 复跑一致；`loop` 报告新增 `restored` 证据；单调性/同签名/闭包反例测试补齐（`docs/07` API-23）
-- [ ] `export` / `selftest`（仍为 `E_NOT_IMPLEMENTED` 占位）
+- [x] `eir diff` + `diff.py`：四层差异（component/net/display_only/protected）+ `minimality`（未触碰器件 uniqueId/primitiveId 与网络端点集合不变）+ `bom_delta`/`affected_refs_from_diff`；真实客户端实跑（R1 `value` 1k→2k，其余对象不变）
+- [x] `eir export` + `export.py`：真实 `sch_ManufactureData.getBomFile('csv')` 导出 + 解析，与 `postconditions.bom_delta` 比对，CSV 16 器件与快照一致；Gerber/STEP 明确 SKIP（PCB 域，V1 范围外）
+- [x] `eir apply --replay` + `replay.py`：离线重放比对 BOM/网表/四哈希，一致率 100%；不一致回滚报 `E_REPLAY_MISMATCH`
+- [x] `eir doctor --probe` + `capabilities.py`：实时探测 8 项写 API + netlist/bom/source/persist/canvas，三态 available/degraded/unavailable + critical；`--editor` 要求 `activeKind=schematic`
+- [x] `eir selftest` + `selftest.py`：P1–P4/G1–G22/E1–E7/M1–M3 共 36 项验收自检，`--only/--all/--format/--out/--artifacts`；诚实三态（M1–M3 无真实模型时 SKIP 不 PASS）
 - [x] M2 案例脚本化：T2（`cases/t2-remove-block/`）、N1（`cases/n1-regression-neg/`）、E1/E6（`cases/anomalies/`）、F1–F6+E3/E5/E7（`cases/fault/`）、golden（`cases/golden/`）、一键 `cases/run-all.sh`（`docs/07` API-24）
 - [x] E2 真实库查询补跑：`src/eir/library.py` 写前预检 + `cases/e2-unresolvable/run.py`（真实库：`STM32H750VBT6` 现为 `C404010`；负例 `STM32H750VBT6-NOPE` → `E_UNRESOLVABLE`(3)、候选 `STM32H750VBT6`/`STM32H750VBT6TR`、零写入；`docs/07` API-25）
-- [ ] 剩余：T3（可选）、`export`、`selftest`
+- [ ] 剩余：T3（可选）、真实多模型矩阵单元格（M4）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
 - [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
 - [x] `cases/_baseline/blocks.yaml`：4 个功能块 / 8 个 require（`path_matches`、`no_bypass_path`、`nets_not_equivalent`、`all`）；`eir snapshot --blocks` 两次一致，intent `sha256:42593038…`（`docs/07` API-16）

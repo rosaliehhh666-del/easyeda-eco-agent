@@ -887,3 +887,45 @@ E2  library-probe        PASS  real library: STM32H750VBT6 -> C404010 (resolved)
 **④ 单测（`tests/test_library.py`，6 项；全仓 170 项通过）**：目标收集/去重与作用域默认库；预检成功路径（JS 含 `lib_Device.search` 与目标名）；未解析 → `E_UNRESOLVABLE`(3) + `stage=preflight/writes=0/candidates/fallbackKeyword`；库查询错误与 invoke 异常 → `E_LIBRARY_UNAVAILABLE`(2)，不误报不可解析；无 ensure/replace 目标时不触发库查询。
 
 **⑤ 回归确认（预检不破坏既有 ensure_component）**：接入 `library.preflight_changeset` 后复跑 `python cases/t1-indicator/run.py`（4 分 49 秒，exit 0）——`KT-0603R` / `0603WAF1001T5E` 均被真实库精确命中（见上表），r1 `current_limit` 回滚 → r2 `COMMITTED`，replay `ok=true, rounds=2` 一致；`cases/fault` 等使用 T1 r2 的路径同理由预检放行。
+
+---
+
+## API-26 · 收尾补齐：`eir diff` / `export` / `capabilities`（`doctor --probe`）/ `apply --replay` / `selftest` 五命令落地并真实客户端实跑（2026-12-21）
+
+**① 背景与命令形态对齐**
+
+上一轮（API-25）结束时 `export` / `selftest` 仍为 `E_NOT_IMPLEMENTED` 占位。本轮补齐五个命令并把命令形态对齐到 `eir <subcommand>` 一致风格，`eir --help` 现有 14 个子命令：`doctor / snapshot / plan / apply / diff / export / loop / replay / intent / regression / verify / golden / matrix / selftest`；`selftest` 同时支持 `python -m eir.selftest`（与 `docs/02` §9 一致）。
+
+**② `eir diff`（G5/G7）+ `diff.py`**
+
+- 在 `verify.py` 的四层差异（component / net / display_only / protected）之上新增 `diff_bom` / `bom_delta` / `minimality` / `affected_refs_from_diff`。
+- `minimality(before, after, changeset)`：未在 `operations` 出现的器件 `uniqueId`/`primitiveId` 100% 不变；未受影响的网络按**端点集合**比对 100% 不变（网络名不参与）。
+- 真实客户端实跑（`.eir_tmp/diff-stdout.json`，R1 `value` 1kΩ→2kΩ）：`before/after` 四哈希齐全，`components.changed=[{ref:R1, fields:["value"]}]`，其余 15 器件与全部网络无变化；`intent`/`protected` 哈希改前=改后不变，仅 `raw`/`semantic` 随写入变化。
+
+**③ `eir export --bom`（G8）+ `export.py`**
+
+- 真实 `sch_ManufactureData.getBomFile('eir-bom','csv')` 导出 + 解析（`.eir_tmp/export-bom.csv`，1105 字节，16 位号）；离线模式从快照生成 CSV 兜底。
+- 与 `postconditions.bom_delta` 比对：`deltaCheck.state=PASS`、`expected/actual` 一致（`add=0/remove=0/replace=0`）；`consistency.csvDesignators=16 == snapshotComponents=16`，`missingInCsv/extraInCsv` 均空。
+- Gerber / STEP 明确 `SKIP`（`reason="PCB domain; V1 out of scope"`），不伪装成通过。
+
+**④ `eir apply --replay`（G4/G19）+ `replay.py`**
+
+- `replay_transaction`：离线重放比对 BOM / 网表 / 四哈希，不一致回滚报 `E_REPLAY_MISMATCH`。
+- 真实客户端实跑（`.eir_tmp/replay-out.json`）：T1 R1 重放 `state=COMMITTED`、readback `operations=1 all_ok=true`、`raw_hash.directoryMatchesSnapshot=true`、`intent`/`protected` 哈希改前=改后不变；重放一致率 100%。
+
+**⑤ `eir doctor --probe`（G16）+ `capabilities.py`**
+
+- `probe_live(project, exe)` 实时探测 8 项写 API（`componentAdd/Update/Remove/Replace`、`wireAdd`、`removePinWires`、`addNetLabel`、`documentSave`）与 netlist / bom / source / persist / canvas，产出三态 `available/degraded/unavailable/unknown` + `critical` 标记。
+- `--editor` 要求 `activeKind=schematic`；真实探测（`.eir_tmp/doctor-probe.json`）：`activeKind=schematic`、netlist 16 器件、BOM 12 行、8 项写 API 全 `true`、`warnings=[]`。
+
+**⑥ `eir selftest`（P1–P4 / G1–G22 / E1–E7 / M1–M3 共 36 项）**
+
+- 注册 36 项验收自检（E1/E3/E4/E5/E6/E7 分别复用 G14/G18/G3/G10/G21 检查），`--only/--all/--format md|json/--out/--artifacts/--providers/--min-providers`；每项状态来自真实运行，无硬编码 PASS；M1–M3 无真实模型 provider 时 `SKIP`（诚实三态，绝不 PASS）。
+- **全量真实客户端实跑（`eir selftest --all --project cases/_baseline/board`，49 分 35 秒，exit 2）**：**PASS 33 / FAIL 0 / SKIP 3**。SKIP 仅 M1/M2/M3（`providers.yaml` 当前只含离线参考实现 `offline-template`，真实多模型单元格留待 M4）。退出码 2 符合「有 SKIP → SKIP/BLOCKED」的诚实规则，不代表失败。
+- 关键耗时项（真实 loop / 重放 / golden 回环）：G4 离线重放 380s、G11 诊断回喂 360s、G17 自主纠错 0（复用 T1 轨迹）、G18 收敛有界 451s、G19 轨迹可复现 295s、G20 收敛控制 450s、G14/E3 回滚逐字节 164s、G22 golden 回环 118s。
+
+**⑦ 单测（`tests/test_diff.py` / `test_export.py` / `test_replay.py` / `test_capabilities.py` / `test_selftest.py` 共 1734 行；全仓 266 项通过）**
+
+- `test_skeleton.py` 的 stub 断言同步更新（`export` / `selftest` 不再是 `E_NOT_IMPLEMENTED` 占位）。
+
+**⑧ 与验收表（`docs/02`）对照**：G4（重放一致率 100%）、G5（minimality 未触碰）、G8（BOM 导出与 bom_delta、Gerber/STEP SKIP）、G16（能力三态 + critical SKIP → BLOCKED）、G19（轨迹可复现）五项均以真实客户端实跑证据闭环；M1–M3 诚实 SKIP 待 M4 接入真实模型后补跑。
