@@ -982,3 +982,26 @@ M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志�
 - SiliconFlow：未注册/未配置（`providers.local.yaml` 已预留配置）。
 
 **④ 结论与交接**：真实模型链路基础设施（适配器 / prompt / normalize / 自修复 / matrix 记录）已就绪并通过单测与单需求真实调用；M1 真实多模型单元格的硬阻塞是**模型能力（需付费强模型或换厂商）**，交接文档见 `docs/11-交接文档.md`。
+
+---
+
+## API-29 · T3 供电换型案例落地：planner 模板 + 案例脚本 + verify「superseded」读回语义 + 真实客户端实跑 PASS（2026-12-21）
+
+**① 新增代码**
+
+- `src/eir/planner.py`：`_t3_template`（`t3-power-resupply`）——`LDO_RAIL` 全成员 `remove_component(withWires)` ×4（C1/C2/C3/U1）→ 幸存 5V 轨引脚并入 3V3 直供轨（`disconnect_pin F1.2`/`TP1.1` + `ensure_connection net=3V3` ×2；先断后接避免 `E_CONNECTION_CONFLICT`）→ `blockUpdates [{block: LDO_RAIL, removeBlock: true}]`（块内 `no_reverse`/`input_cap`/`output_cap` 断言随块显式失效）→ `protectedObjects [footprint:J1]`（Type-C 封装不许改）。网络差异预测 `_t3_after_nets`/`_t3_supply_moves` 按端点集合推演（+2/-3）。模板走纯移除路径，未用 `replace_component`（避开外框几何容差约束）。
+- `src/eir/verify.py`：`readback_proof` 新增 **superseded 语义**——同一对象被后续 op 覆盖时（同引脚先断开再重接、同 ref 先删再建），被覆盖 op 无法在最终快照上做终态校验，退化为**适用性校验**（对象在覆盖前存在，`evidence.supersededBy=<覆盖 op seq>`）；覆盖 op 自身保留完整终态校验，**每个对象恰好被一次终态校验锚定到现实**（若 changeset 谎报「断开+重接」而实际未改，重接 op 的终态校验必 FAIL）。`_mutation_keys` / `_supersede_plan` 支持该推导。
+- `cases/t3-power-resupply/`：`request.md`（「5V 输入改 3.3V 直供，去掉 LDO；Type-C 封装不许改。」）、案例级 `blocks.yaml`（`POWER_INPUT.RAIL` 端口 net 5V→3V3——blockUpdates 协议不支持端口改网，意图声明的这处更新由案例级文件承载，头注写明；LDO_RAIL 保留供 removeBlock 显式移除）、`tests.yaml`（T3 回归套件：`RG-LDO` 随块移除、`RG-PROTECT` 改判 VBUS_IN–F1–3V3 直供 + VBUS_IN/3V3/GND 互不短接、`RG-INDICATOR` 不变、`RG-TESTPOINT` 改判 TP1=3V3）、`run.py`/`run.sh`（snapshot → plan → apply → verify --trace，保留工件）；`cases/run-all.sh` 注册 t3 步骤。
+
+**② 单测**：`tests/test_planner.py` 新增 T3 模板 2 项（op 序列/blockUpdates/protected/postconditions 推演、缺 LDO_RAIL 块拒绝）；`tests/test_verify.py` 新增 supersede 4 项（disconnect→reconnect PASS 且 `supersededBy=2`、**谎报重接仍 FAIL**（终态校验锚定现实）、remove→re-ensure PASS、被覆盖但对象从未存在 FAIL）；全仓 **294 passed**。
+
+**③ 真实客户端实跑**（`python cases/t3-power-resupply/run.py --out .eir_tmp/t3-real`，约 7 分钟；当晚客户端 open+invoke 显著偏慢，snapshot 单段约 5 分钟，T2 同流程此前为 1 分 55 秒）：
+
+- **EXIT 0，全链路 PASS**。`tx=COMMITTED`：6 条后置条件全 PASS（`bom_delta +0/-4`、`nets_changed +2/-3`、`intent_pass`、`regression_pass`、`protected_unchanged`、`diff_allowlist`）；removed=`[C1,C2,C3,U1]`。
+- `verify --trace` 六段全 PASS：intent 5/5（POWER_INPUT/POWER_INDICATOR/BUZZER_DRIVER，lint ok）、regression 3/3（RG-PROTECT/RG-INDICATOR/RG-TESTPOINT）、global 4/4（`single_endpoint_net` PASS，5V 网按端点集合消失）、protected 1/1（footprint J1 改前=改后）、diff PASS、trace 3/3（**readback 8/8**，superseded 语义生效：两条 disconnect 标记 `supersededBy` 由重接 op 锚定终态）。
+- 网表证据（`sch_Netlist.getNetlist('JLCEDA')`）：8 网络/34 端点 → 7 网络/24 端点；removed=`{old GND, old 3V3, 5V}`，added=`{new GND(6 端点), new 3V3(6 端点，含 F1.2/TP1.1)}`；`pinConsistency=true`。
+- 四哈希：raw `41f0bc10…→50ab96a4…`、semantic 变化、intent/protected 不变（意图文档由案例级文件声明，未在磁盘改写——与 `blockUpdates` 仅作当前变更单临时声明的约定一致）。
+- `degraded=[]`：无降级（5V 网络经重接消失，无需 no-connect 标注）。
+- 途中修复记录：第一次实跑 verify FAIL 曝光两个真实缺口——① `disconnect_pin` 读回按最终快照判「引脚应无网络」，被同引脚后续 `ensure_connection` 覆盖即误报（本 API 的 superseded 语义修复）；② `POWER_INPUT.RAIL` 端口声明 5V 在 5V 网消失后 `E_PORT_UNRESOLVED`（案例级 blocks.yaml 承载端口改网修复）。两处均以单测回归保护。
+
+**④ 结论**：T3（可选加分项）已脚本化并真实客户端实跑 PASS；`cases/run-all.sh` 全部已脚本化案例齐备。verify 的读回证明获得「op 序列覆盖」语义，为后续任何「引脚改接网络」类 changeset 提供正确校验。

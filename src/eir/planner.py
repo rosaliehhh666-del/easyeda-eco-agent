@@ -177,6 +177,163 @@ def _t2_template(
     }
 
 
+T3_BLOCK_ID = "LDO_RAIL"
+T3_TESTS = ["RG-PROTECT", "RG-INDICATOR", "RG-TESTPOINT"]
+
+
+def _is_t3_request(request: str) -> bool:
+    """Power-resupply request (T3): drop the LDO and feed 3V3 directly; keep Type-C."""
+    text = (request or "").strip()
+    lower = text.lower()
+    return "ldo" in lower and ("直供" in text or "3.3v" in lower or "3v3" in lower)
+
+
+def _t3_find_block(snapshot: dict[str, Any]) -> dict[str, Any] | None:
+    blocks_doc = snapshot.get("blocks")
+    if not isinstance(blocks_doc, dict):
+        return None
+    for block in blocks_doc.get("blocks") or []:
+        if isinstance(block, dict) and (
+            block.get("id") == T3_BLOCK_ID or block.get("intent") == "ldo_3v3_regulator"
+        ):
+            return block
+    return None
+
+
+def _t3_port_net(block: dict[str, Any], role: str) -> str | None:
+    for port in block.get("ports") or []:
+        if isinstance(port, dict) and port.get("role") == role and port.get("net"):
+            return str(port["net"])
+    return None
+
+
+def _t3_supply_moves(
+    snapshot: dict[str, Any], removed_refs: set[str], vin_net: str, vout_net: str
+) -> list[tuple[str, str]]:
+    """Pins that survive on the VIN rail once the block is gone; they move onto VOUT."""
+    moves: set[tuple[str, str]] = set()
+    for net in snapshot.get("nets") or []:
+        if not isinstance(net, dict) or vin_net not in (net.get("labels") or []):
+            continue
+        for endpoint in net.get("endpoints") or []:
+            pin = str(endpoint)
+            if pin.rsplit(".", 1)[0] in removed_refs:
+                continue
+            moves.add((pin, vout_net))
+    return sorted(moves)
+
+
+def _t3_after_nets(
+    snapshot: dict[str, Any], removed_refs: set[str], moves: list[tuple[str, str]]
+) -> dict[str, set[str]]:
+    """Final endpoint sets per net label after removals + the supply merge."""
+    move_map = dict(moves)
+    groups: dict[str, set[str]] = {}
+    for net in snapshot.get("nets") or []:
+        if not isinstance(net, dict):
+            continue
+        label = str(net.get("label") or "")
+        if not label:
+            continue
+        for endpoint in net.get("endpoints") or []:
+            pin = str(endpoint)
+            if pin.rsplit(".", 1)[0] in removed_refs or pin in move_map:
+                continue
+            groups.setdefault(label, set()).add(pin)
+    for pin, target in moves:
+        groups.setdefault(target, set()).add(pin)
+    return groups
+
+
+def _t3_template(
+    snapshot: dict[str, Any],
+    request: str,
+    diagnosis: dict[str, Any] | None,
+    round_no: int,
+    changeset_id: str,
+) -> dict[str, Any]:
+    baseline = _baseline(snapshot)
+    existing = _existing_refs(snapshot)
+    block = _t3_find_block(snapshot)
+    if block is None:
+        raise errors.EirError(
+            errors.E_NOT_SUPPORTED,
+            "T3 template needs an LDO_RAIL block in blocks.yaml",
+            exit_code=errors.EXIT_INVALID_INPUT,
+            detail={"request": request, "expectedBlock": T3_BLOCK_ID},
+        )
+    block_id = str(block.get("id"))
+    members = sorted(str(m) for m in (block.get("members") or []) if str(m) in existing)
+    if not members:
+        raise errors.EirError(
+            errors.E_NOT_SUPPORTED,
+            f"block {block_id} has no existing members to remove in the snapshot",
+            exit_code=errors.EXIT_INVALID_INPUT,
+            detail={"block": block_id},
+        )
+    vin_net = _t3_port_net(block, "power_in")
+    vout_net = _t3_port_net(block, "power_out")
+    if not vin_net or not vout_net:
+        raise errors.EirError(
+            errors.E_NOT_SUPPORTED,
+            f"block {block_id} needs power_in/power_out ports to merge the supply rail",
+            exit_code=errors.EXIT_INVALID_INPUT,
+            detail={"block": block_id},
+        )
+    removed_set = set(members)
+    moves = _t3_supply_moves(snapshot, removed_set, vin_net, vout_net)
+    after = _t3_after_nets(snapshot, removed_set, moves)
+    dangling = sorted(
+        pin for endpoints in after.values() if len(endpoints) == 1 for pin in endpoints
+    )
+    for pin in dangling:
+        for endpoints in after.values():
+            endpoints.discard(pin)
+    before_ids = {
+        str(net.get("identity"))
+        for net in snapshot.get("nets") or []
+        if isinstance(net, dict) and net.get("identity")
+    }
+    after_ids = {net_identity(sorted(endpoints)) for endpoints in after.values() if endpoints}
+    delta = {"added": len(after_ids - before_ids), "removed": len(before_ids - after_ids)}
+    operations: list[dict[str, Any]] = []
+    seq = 1
+    for ref in members:
+        operations.append({"seq": seq, "op": "remove_component", "ref": ref, "withWires": True})
+        seq += 1
+    for pin, target in moves:
+        operations.append({"seq": seq, "op": "disconnect_pin", "pin": pin})
+        seq += 1
+        operations.append({"seq": seq, "op": "ensure_connection", "from": pin, "net": target})
+        seq += 1
+    for pin in dangling:
+        operations.append({"seq": seq, "op": "disconnect_pin", "pin": pin})
+        seq += 1
+    protected = [{"kind": "footprint", "ref": "J1"}] if "J1" in existing else []
+    allow: list[dict[str, Any]] = [{"ref": ref} for ref in members] + [{"kind": "net"}]
+    postconditions: list[dict[str, Any]] = [
+        {"type": "bom_delta", "expect": {"add": 0, "remove": len(members), "replace": 0}},
+        {"type": "nets_changed", "expect": delta},
+        {"type": "intent_pass"},
+        {"type": "regression_pass", "tests": list(T3_TESTS)},
+    ]
+    if protected:
+        postconditions.append({"type": "protected_unchanged"})
+    postconditions.append({"type": "diff_allowlist", "allow": allow})
+    return {
+        "schema": changeset.SCHEMA,
+        "changesetId": changeset_id or f"CS-T3-R{round_no}",
+        "round": round_no,
+        "request": request,
+        "baseline": baseline,
+        "preconditions": _base_preconditions(snapshot, baseline, operations),
+        "operations": operations,
+        "protectedObjects": protected,
+        "blockUpdates": [{"block": block_id, "removeBlock": True}],
+        "postconditions": postconditions,
+    }
+
+
 def _current_limit_fix(diagnosis: dict[str, Any] | None) -> bool:
     """True when the previous round's diagnosis asks for a current limiter."""
     if not diagnosis:
@@ -508,6 +665,8 @@ def plan_changeset(
     else:
         if _is_t2_request(request_text):
             doc = _t2_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
+        elif _is_t3_request(request_text):
+            doc = _t3_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
         elif _is_e4_request(request_text):
             doc = _e4_template(snapshot, request_text, diagnosis, round_no, changeset_id or "")
         elif _is_t1_request(request_text):
@@ -517,7 +676,7 @@ def plan_changeset(
                 errors.E_NOT_SUPPORTED,
                 "no built-in plan template matches this request; pass --spec <plan.json>",
                 exit_code=errors.EXIT_INVALID_INPUT,
-                detail={"request": request_text, "templates": ["t1-indicator", "e4-no-converge", "t2-remove-block"]},
+                detail={"request": request_text, "templates": ["t1-indicator", "e4-no-converge", "t2-remove-block", "t3-power-resupply"]},
             )
     # validate schema + orphan rule / hashes before returning the document.
     changeset.check_preconditions(doc, snapshot)

@@ -151,6 +151,78 @@ class T2RemoveBlockTemplateTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, errors.E_NOT_SUPPORTED)
 
 
+def _t3_snapshot():
+    try:
+        from test_verify import make_snap
+    except ImportError:  # pragma: no cover
+        from tests.test_verify import make_snap
+
+    blocks = {
+        "version": 1,
+        "blocks": [
+            {"id": "POWER_INPUT", "members": ["J1", "D1"], "requires": []},
+            {
+                "id": "LDO_RAIL",
+                "intent": "ldo_3v3_regulator",
+                "members": ["U1", "C1"],
+                "ports": [
+                    {"id": "VIN", "net": "5V", "role": "power_in"},
+                    {"id": "VOUT", "net": "3V3", "role": "power_out"},
+                ],
+                "requires": [],
+            },
+            {"id": "POWER_INDICATOR", "members": ["R1", "LED1"], "requires": []},
+        ],
+    }
+    parts = {
+        "U1": [("1", "GND"), ("2", "3V3"), ("3", "5V")],
+        "C1": [("1", "GND"), ("2", "5V")],
+        "C2": [("1", "3V3"), ("2", "GND")],
+        "F1": [("1", "VBUS_IN"), ("2", "5V")],
+        "J1": [("1", "VBUS_IN"), ("2", "GND")],
+        "D1": [("1", "VBUS_IN"), ("2", "GND")],
+        "TP1": [("1", "5V")],
+        "TP2": [("1", "3V3")],
+        "R1": [("1", "LED_A"), ("2", "3V3")],
+        "LED1": [("1", "LED_A"), ("2", "GND")],
+    }
+    return make_snap(parts, blocks=blocks)
+
+
+class T3PowerResupplyTemplateTests(unittest.TestCase):
+    def test_t3_template_merges_supply_and_removes_block(self) -> None:
+        snap = _t3_snapshot()
+        doc = planner.plan_changeset(snap, "5V 输入改 3.3V 直供，去掉 LDO；Type-C 封装不许改。", round_no=2)
+        changeset.validate(doc)
+        self.assertEqual(doc["changesetId"], "CS-T3-R2")
+        removes = [op for op in doc["operations"] if op["op"] == "remove_component"]
+        self.assertEqual([op["ref"] for op in removes], ["C1", "U1"])
+        self.assertTrue(all(op.get("withWires") is True for op in removes))
+        disconnects = [op for op in doc["operations"] if op["op"] == "disconnect_pin"]
+        self.assertEqual([op["pin"] for op in disconnects], ["F1.2", "TP1.1"])
+        conns = [op for op in doc["operations"] if op["op"] == "ensure_connection"]
+        self.assertEqual([(op["from"], op.get("net")) for op in conns], [("F1.2", "3V3"), ("TP1.1", "3V3")])
+        self.assertEqual(doc["blockUpdates"], [{"block": "LDO_RAIL", "removeBlock": True}])
+        self.assertEqual(doc["protectedObjects"], [{"kind": "footprint", "ref": "J1"}])
+        posts = {p["type"]: p for p in doc["postconditions"]}
+        self.assertEqual(posts["bom_delta"]["expect"], {"add": 0, "remove": 2, "replace": 0})
+        self.assertEqual(posts["nets_changed"]["expect"], {"added": 2, "removed": 3})
+        self.assertEqual(posts["regression_pass"]["tests"], ["RG-PROTECT", "RG-INDICATOR", "RG-TESTPOINT"])
+        self.assertIn("protected_unchanged", posts)
+        self.assertIn({"kind": "net"}, posts["diff_allowlist"]["allow"])
+        self.assertIn("components_present", [c["type"] for c in doc["preconditions"]])
+
+    def test_t3_template_requires_ldo_block(self) -> None:
+        snap = _t3_snapshot()
+        snap["blocks"] = {
+            "version": 1,
+            "blocks": [b for b in snap["blocks"]["blocks"] if b["id"] != "LDO_RAIL"],
+        }
+        with self.assertRaises(errors.EirError) as ctx:
+            planner.plan_changeset(snap, "5V 输入改 3.3V 直供，去掉 LDO。")
+        self.assertEqual(ctx.exception.code, errors.E_NOT_SUPPORTED)
+
+
 class PlanSpecTests(unittest.TestCase):
     def test_spec_generates_defaults_and_valid_changeset(self) -> None:
         snap = make_snapshot()

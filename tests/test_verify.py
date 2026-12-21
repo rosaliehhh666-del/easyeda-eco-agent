@@ -465,6 +465,65 @@ class ReadbackProofTest(unittest.TestCase):
         proof = verify.readback_proof(base_changeset(before, [op]), before, after)
         self.assertEqual(proof["state"], "FAIL")
 
+    def test_readback_disconnect_superseded_by_reconnect_passes(self) -> None:
+        # T3 pattern: move a pin to another rail = disconnect_pin + ensure_connection.
+        # The disconnect's post-state (pin unconnected) is overwritten by the reconnect,
+        # so it is checked for applicability; the reconnect keeps the final-state check.
+        before = board_snap()
+        parts = dict(BOARD_PARTS)
+        parts["R1"] = [("1", "LED_A"), ("2", "GND")]  # R1.2 moved 3V3 -> GND
+        after = make_snap(parts, blocks=INDICATOR_BLOCKS)
+        ops = [
+            {"seq": 1, "op": "disconnect_pin", "pin": "R1.2"},
+            {"seq": 2, "op": "ensure_connection", "from": "R1.2", "net": "GND"},
+        ]
+        proof = verify.readback_proof(base_changeset(before, ops), before, after)
+        self.assertEqual(proof["state"], "PASS", proof)
+        self.assertTrue(proof["allObserved"])
+        self.assertEqual(proof["operations"][0]["state"], "PASS")
+        self.assertEqual(proof["operations"][0]["evidence"]["supersededBy"], 2)
+        self.assertEqual(proof["operations"][1]["state"], "PASS")
+
+    def test_readback_reconnect_lie_still_fails(self) -> None:
+        # disconnect + reconnect declared, but the pin was never actually moved:
+        # the reconnect's final-state check must anchor reality and FAIL.
+        before = board_snap()
+        after = board_snap()  # R1.2 still on 3V3 in reality
+        ops = [
+            {"seq": 1, "op": "disconnect_pin", "pin": "R1.2"},
+            {"seq": 2, "op": "ensure_connection", "from": "R1.2", "net": "GND"},
+        ]
+        proof = verify.readback_proof(base_changeset(before, ops), before, after)
+        self.assertEqual(proof["state"], "FAIL")
+        self.assertEqual(proof["operations"][0]["state"], "PASS")  # applicability only
+        self.assertEqual(proof["operations"][1]["state"], "FAIL")
+
+    def test_readback_remove_superseded_by_reensure_passes(self) -> None:
+        before = board_snap()
+        after = board_snap()  # C9 re-ensured with the same library target
+        ops = [
+            {"seq": 1, "op": "remove_component", "ref": "C9", "withWires": True},
+            {"seq": 2, "op": "ensure_component", "ref": "C9", "name": "MPN-C9", "at": [1, 1]},
+        ]
+        proof = verify.readback_proof(base_changeset(before, ops), before, after)
+        self.assertEqual(proof["state"], "PASS", proof)
+        self.assertEqual(proof["operations"][0]["evidence"]["supersededBy"], 2)
+        self.assertEqual(proof["operations"][1]["state"], "PASS")
+
+    def test_readboard_superseded_unknown_object_fails(self) -> None:
+        # a disconnect of a pin that never existed, even superseded, must FAIL
+        before = board_snap()
+        parts = dict(BOARD_PARTS)
+        parts["R1"] = [("1", "LED_A"), ("2", "GND")]
+        after = make_snap(parts, blocks=INDICATOR_BLOCKS)
+        ops = [
+            {"seq": 1, "op": "disconnect_pin", "pin": "R9.9"},
+            {"seq": 2, "op": "ensure_connection", "from": "R9.9", "net": "GND"},
+        ]
+        proof = verify.readback_proof(base_changeset(before, ops), before, after)
+        self.assertEqual(proof["state"], "FAIL")
+        self.assertEqual(proof["operations"][0]["state"], "FAIL")
+
 
 class VerifySnapshotsTest(unittest.TestCase):
     def _after(self):

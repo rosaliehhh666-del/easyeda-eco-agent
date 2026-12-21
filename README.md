@@ -144,6 +144,7 @@ python cases/g20-closure/run.py       # G20③：r2 越界操作在写入前被 
 
 # M2 案例脚本（各自在临时副本上运行）
 python cases/t2-remove-block/run.py   # T2：删蜂鸣器块保测试点 + verify --trace
+python cases/t3-power-resupply/run.py # T3：5V→3.3V 直供去 LDO（Type-C 封装受保护）+ verify --trace
 python cases/n1-regression-neg/run.py # N1：去 C2 → RG-LDO 必须 FAIL
 python cases/anomalies/run.py         # E1/E6：越界/孤儿请求拒绝
 python cases/e2-unresolvable/run.py   # E2：真实库查询 → E_UNRESOLVABLE 列候选（零写入）
@@ -217,13 +218,15 @@ eir selftest --project <copy> --all --out selftest.json   # 全量真实客户�
 | **E3** 事务回滚 | 注入非法 changeset | `rolled_back=true`，`restored.raw_hash == before.raw_hash` |
 | **E4** 不收敛即停（已实跑） | 「把指示灯接到不存在的 12V 域」 | `rounds=3` 触发 `E_NOT_CONVERGING`、回滚 `restored.raw_hash == before.raw_hash`、`blockedBy=[POWER_INDICATOR.polarity]`，退出码 1 |
 | **F1–F6** 故障注入 | 读回不一致 / 持久化超时 / 网表失败 / 运行中人工修改 / 回滚中断 / 模型越权 | 分别回滚、降级标注、BLOCKED、零写入或中止；回滚中断 → 退出码 4 |
-| T2 / T3（M2、可选） | 删蜂鸣器保测试点 / 供电换型 | 加分项，不计入完赛 |
+| **T2** 删除功能块（已实跑） | 「删掉蜂鸣器驱动电路，但测试点和丝印要保留」 | 4×`remove_component(withWires)` + `disconnect_pin TP3.1` + `removeBlock`；BOM `+0/-4`、网络 `+2/-5`；回归 4/4、verify 六段全 PASS；`set_no_connect` BETA 降级入报告 |
+| **T3** 供电换型（已实跑，可选加分） | 「5V 输入改 3.3V 直供，去掉 LDO；Type-C 封装不许改」 | 4×`remove_component` + F1.2/TP1.1 重接 3V3 直供 + `removeBlock LDO_RAIL`（断言随块显式失效）；BOM `+0/-4`、网络身份 `+2/-3`（5V 并入 3V3）；verify 六段全 PASS（intent 5/5、regression 3/3、protected 1/1 footprint J1、trace 3/3）；`degraded=[]` |
 
 一键回归（`bash cases/run-all.sh`）预期：
 
 ```
 T1  indicator-loop      PASS  rounds=2  r1:POWER_INDICATOR.current_limit-FAIL  r2:PASS
 T2  remove-block        PASS  bom +0/-4  RG-LDO/RG-TESTPOINT/RG-PROTECT PASS
+T3  power-resupply      PASS  bom +0/-4  nets +2/-3  RG-PROTECT/RG-INDICATOR/RG-TESTPOINT PASS
 I   intent-suite        PASS  6/6 types  pos=PASS neg=FAIL
 N1  regression-neg      PASS  RG-LDO correctly FAIL（非假测试）
 F1–F6 fault-injection   PASS  回滚 / 降级 / BLOCKED / 中止 / 退出码 4 / 零写入
@@ -299,16 +302,17 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] `eir apply --replay` + `replay.py`：离线重放比对 BOM/网表/四哈希，一致率 100%；不一致回滚报 `E_REPLAY_MISMATCH`
 - [x] `eir doctor --probe` + `capabilities.py`：实时探测 8 项写 API + netlist/bom/source/persist/canvas，三态 available/degraded/unavailable + critical；`--editor` 要求 `activeKind=schematic`
 - [x] `eir selftest` + `selftest.py`：P1–P4/G1–G22/E1–E7/M1–M3 共 36 项验收自检，`--only/--all/--format/--out/--artifacts`；诚实三态（M1–M3 无真实模型时 SKIP 不 PASS）
+- [x] T3 供电换型案例（可选加分）：`cases/t3-power-resupply/`（planner 模板 + 案例级 blocks.yaml + T3 回归套件 + run.py）；真实客户端实跑 PASS（`docs/07` API-29：BOM `+0/-4`、网络 `+2/-3`、verify 六段全 PASS、readback 8/8）；verify 读回证明新增 superseded 语义（同对象被后续 op 覆盖时退化为适用性校验，由覆盖 op 终态校验锚定现实）
 - [x] M2 案例脚本化：T2（`cases/t2-remove-block/`）、N1（`cases/n1-regression-neg/`）、E1/E6（`cases/anomalies/`）、F1–F6+E3/E5/E7（`cases/fault/`）、golden（`cases/golden/`）、一键 `cases/run-all.sh`（`docs/07` API-24）
 - [x] E2 真实库查询补跑：`src/eir/library.py` 写前预检 + `cases/e2-unresolvable/run.py`（真实库：`STM32H750VBT6` 现为 `C404010`；负例 `STM32H750VBT6-NOPE` → `E_UNRESOLVABLE`(3)、候选 `STM32H750VBT6`/`STM32H750VBT6TR`、零写入；`docs/07` API-25）
-- [ ] 剩余：T3（可选）、真实多模型矩阵单元格（M4）
+- [ ] 剩余：真实多模型矩阵单元格（M1 底线 ≥2 家，机制已就绪，待强模型凭据；见 `docs/11-交接文档.md`）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
 - [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
 - [x] `cases/_baseline/blocks.yaml`：4 个功能块 / 8 个 require（`path_matches`、`no_bypass_path`、`nets_not_equivalent`、`all`）；`eir snapshot --blocks` 两次一致，intent `sha256:42593038…`（`docs/07` API-16）
 - [x] `cases/_baseline/tests.yaml`：`RG-LDO` / `RG-PROTECT` / `RG-INDICATOR` / `RG-TESTPOINT`；`intent lint` 0 error/0 warning、`intent run` 8/8 PASS、`regression run` 4/4 PASS、N1 去 C2 反例 `RG-LDO` FAIL（`docs/07` API-17）
 - [x] T1 闭环 + I1–I6 断言套件样本 + 基础故障注入（读回/落盘/回滚/外部修改；M1–M2 提前）
 - [x] 故障注入 F1–F6 全量脚本（含 F2 降级、F3 写前 BLOCKED、F4 前/后人工修改、F5 回滚失败 exit 4、F6 非法 op 零写入）与 E3/E5/E7 覆盖（`cases/fault/run.py`）
-- [ ] 可选 T3 供电换型脚本（加分项，不计入完赛）
+- [x] 可选 T3 供电换型脚本（加分项，不计入完赛；已实跑 PASS，见上）
 - [ ] 多模型矩阵真实模型单元格（≥2 家底线，冲 3 家；机制已就绪，M4 接入 API 后运行）
 - [ ] 演示视频（M4）
 - [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）

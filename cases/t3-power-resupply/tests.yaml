@@ -1,0 +1,39 @@
+# T3 供电换型回归套件（regression/v1）
+# 与基线 cases/_baseline/tests.yaml 的差异（LDO_RAIL 块移除，changeset blockUpdates 已显式声明 removeBlock）：
+#   - RG-LDO 整条移除：断言对象 U1/C1/C2/C3 已删除、5V 轨并入 3V3 直供
+#     （块内 no_reverse / input_cap / output_cap 三条意图断言随 removeBlock 一起失效，报告中意图断言 8 -> 5）
+#   - RG-PROTECT：F1 改串 VBUS_IN–3V3（直供路径），5V 网络不复存在
+#   - RG-TESTPOINT：TP1 并入 3V3 轨（原 5V），TP2 仍为 3V3
+# 语义同基线套件：每条断言在整份 snapshot 上求值（block=None）；任一 FAIL 即整体 FAIL。
+version: 1
+suite: t3-power-resupply
+
+tests:
+  - id: RG-PROTECT
+    description: "USB 入口、PTC 与 TVS 保护仍在；VBUS_IN 经 F1 直供 3V3，VBUS_IN / 3V3 / GND 互不短接"
+    assert:
+      all:
+        - { type: pin_connected, pin: "J1.1", net: "VBUS_IN" }
+        - { type: pin_connected, pin: "J1.2", net: "GND" }
+        - { type: path_matches, from: { net: VBUS_IN }, to: { net: GND }, through: [{ ref: D1 }] }   # TVS 跨输入–地
+        - { type: path_matches, from: { net: VBUS_IN }, to: { net: 3V3 }, through: [{ ref: F1 }] }   # PTC 串在直供路径
+        - { type: nets_not_equivalent, a: { net: VBUS_IN }, b: { net: GND } }
+        - { type: nets_not_equivalent, a: { net: 3V3 }, b: { net: GND } }
+        - { type: nets_not_equivalent, a: { net: VBUS_IN }, b: { net: 3V3 } }   # PTC 未被短接
+
+  - id: RG-INDICATOR
+    description: "3V3 电源指示灯（R1 限流 + LED1 阳极朝向 3V3）仍串联在 3V3–GND"
+    assert:
+      all:
+        - { type: path_matches, from: { net: 3V3 }, to: { net: GND }, through: [{ ref: R1 }, { ref: LED1, pin_role: anode }] }
+        - { type: pin_connected, pin: "R1.2", net: "3V3" }
+        - { type: pin_connected, pin: "LED1.1", net: "LED_A" }
+        - { type: pin_connected, pin: "LED1.2", net: "GND" }
+
+  - id: RG-TESTPOINT
+    description: "测试点 TP1/TP2/TP3 保留；TP1=3V3（并入直供轨）、TP2=3V3（TP3 为蜂鸣器控制输入，T3 不触碰）"
+    require_components: [TP1, TP2, TP3]
+    assert:
+      all:
+        - { type: pin_connected, pin: "TP1.1", net: "3V3" }
+        - { type: pin_connected, pin: "TP2.1", net: "3V3" }

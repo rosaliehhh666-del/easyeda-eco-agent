@@ -592,13 +592,35 @@ def _target_matches(component: dict[str, Any], op: dict[str, Any]) -> tuple[bool
     return False, checks
 
 
-def _readback_operation(op: dict[str, Any], before: dict[str, Any] | None, after: dict[str, Any]) -> dict[str, Any]:
+def _readback_operation(
+    op: dict[str, Any],
+    before: dict[str, Any] | None,
+    after: dict[str, Any],
+    *,
+    superseded: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     kind = op.get("op")
     comps_after = _components_by_ref(after)
     comps_before = _components_by_ref(before) if isinstance(before, dict) else {}
     evidence: dict[str, Any] = {}
     state = FAIL
     reason: str | None = None
+
+    if superseded is not None and kind in (
+        "ensure_connection",
+        "disconnect_pin",
+        "remove_component",
+        "set_property",
+        "replace_component",
+    ):
+        evidence = {"supersededBy": superseded["by"]}
+        if superseded["applicable"]:
+            return {"state": PASS, "evidence": evidence}
+        return {
+            "state": FAIL,
+            "reason": f"superseded object (seq {superseded['by']}) was never present before apply",
+            "evidence": evidence,
+        }
 
     if kind == "ensure_component":
         comp = comps_after.get(str(op.get("ref")))
@@ -726,19 +748,79 @@ def _readback_operation(op: dict[str, Any], before: dict[str, Any] | None, after
     return result
 
 
+def _mutation_keys(op: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """(pins, refs) an operation mutates; a later op on the same key supersedes it."""
+    kind = op.get("op")
+    pins: set[str] = set()
+    refs: set[str] = set()
+    if kind == "ensure_connection":
+        if op.get("from"):
+            pins.add(str(op["from"]))
+        if op.get("to"):
+            pins.add(str(op["to"]))
+    elif kind == "disconnect_pin":
+        if op.get("pin"):
+            pins.add(str(op["pin"]))
+    elif kind in ("ensure_component", "remove_component", "replace_component", "set_property"):
+        if op.get("ref"):
+            refs.add(str(op["ref"]))
+    return pins, refs
+
+
+def _supersede_plan(
+    operations: list[dict[str, Any]], before: dict[str, Any] | None
+) -> dict[int, dict[str, Any]]:
+    """Ops whose effect a later op overwrites on the same object cannot be checked
+    against the final snapshot (e.g. disconnect_pin followed by ensure_connection
+    re-wiring the same pin onto another rail). Such ops are verified for
+    applicability instead (the object existed up to that point), while the last op
+    on each object keeps the full final-state check — so the observed reality is
+    still anchored by exactly one rigorous check per object."""
+    plan: dict[int, dict[str, Any]] = {}
+    comps_before = _components_by_ref(before) if isinstance(before, dict) else {}
+    ensured_earlier: set[str] = set()
+    for index, op in enumerate(operations):
+        pins, refs = _mutation_keys(op)
+        superseded_by: int | None = None
+        for later in operations[index + 1 :]:
+            later_pins, later_refs = _mutation_keys(later)
+            if (pins & later_pins) or (refs & later_refs):
+                superseded_by = int(later.get("seq") or 0)
+        if superseded_by is not None:
+            applicable = True
+            for key in pins:
+                ref = key.rsplit(".", 1)[0]
+                if not (isinstance(before, dict) and graph.has_pin(before, key)) and ref not in ensured_earlier:
+                    applicable = False
+            for key in refs:
+                if key not in comps_before and key not in ensured_earlier:
+                    applicable = False
+            plan[index] = {"by": superseded_by, "applicable": applicable}
+        if op.get("op") in ("ensure_component", "replace_component") and op.get("ref"):
+            ensured_earlier.add(str(op["ref"]))
+    return plan
+
+
 def readback_proof(
     changeset: dict[str, Any],
     before: dict[str, Any] | None,
     after: dict[str, Any],
 ) -> dict[str, Any]:
-    """Proof 1: every declared operation's intended post-state is observed in ``after``."""
+    """Proof 1: every declared operation's intended post-state is observed.
+
+    Ops whose effect a later op overwrites on the same object (disconnect ->
+    reconnect of one pin, remove -> re-ensure of one ref) cannot be observed in
+    the final snapshot; they are checked for applicability and marked with the
+    seq of the op that supersedes them, whose own final-state check anchors the
+    observed reality."""
     operations = sorted(
         [op for op in (changeset.get("operations") or []) if isinstance(op, dict)],
         key=lambda op: op.get("seq", 0),
     )
+    plan = _supersede_plan(operations, before)
     results: list[dict[str, Any]] = []
-    for op in operations:
-        outcome = _readback_operation(op, before, after)
+    for index, op in enumerate(operations):
+        outcome = _readback_operation(op, before, after, superseded=plan.get(index))
         results.append({"seq": op.get("seq"), "op": op.get("op"), **outcome})
     state = aggregate_states([r["state"] for r in results]) if results else SKIP
     return {

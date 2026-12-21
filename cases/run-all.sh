@@ -5,8 +5,8 @@
 # Notes:
 #   - every case runs on a throwaway copy; the repo baseline is never modified;
 #   - full run takes roughly 20 minutes on the current client (headless open ~20-30 s);
-#   - not scripted yet (reported as SKIP in docs): T3 (optional supply change),
-#     `eir export`, `selftest`, real multi-model cells (M4).
+#   - not scripted yet (reported as SKIP in docs): `eir export`, `selftest`,
+#     real multi-model cells (M4).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -50,6 +50,7 @@ step() {
 
 step t1           python cases/t1-indicator/run.py
 step t2           python cases/t2-remove-block/run.py
+step t3           python cases/t3-power-resupply/run.py
 step n1           python cases/n1-regression-neg/run.py
 step e4           python cases/e4-no-converge/run.py
 step g20-closure  python cases/g20-closure/run.py

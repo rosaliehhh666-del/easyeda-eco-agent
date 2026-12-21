@@ -1,0 +1,96 @@
+# T3 供电换型案例级意图声明（blocks/v1）—— 基于 cases/_baseline/blocks.yaml 的改版
+# 与基线的差异（仅 1 处）：
+#   - POWER_INPUT.ports.RAIL 的 net: 5V -> 3V3（3.3V 直供后 POWER_INPUT 的输出轨即 3V3）。
+# 原因：changeset/v1 的 blockUpdates 协议只支持成员增删（addMembers/removeMembers/removeBlock），
+#       不支持块端口改网；意图声明的这处更新由本案例级文件承载，并在 changeset 中以
+#       blockUpdates [{block: LDO_RAIL, removeBlock: true}] 显式声明 LDO_RAIL 移除
+#       （其 no_reverse/input_cap/output_cap 三条断言随块失效，意图断言 8 -> 5）。
+# LDO_RAIL 块保留在本文件中，供 changeset 的 removeBlock 显式移除；快照/apply/verify 全程使用本文件，
+# intent 哈希因此与基线不同（sha256 以本文件内容为准），这是案例级的诚实声明而非漂移。
+# 工程：cases/_baseline/board（16 器件 / 8 网络）；语法见 docs/03 §4。
+version: 1
+
+blocks:
+  - id: POWER_INPUT
+    intent: usb_c_power_entry
+    members: [J1, D1, F1]
+    ports:
+      - { id: VBUS, net: VBUS_IN, role: power_in }   # J1 输入
+      - { id: RAIL, net: 3V3,     role: power_out }  # 经 F1 直供 3V3（T3 改版：原 5V 轨并入）
+      - { id: GND,  net: GND,     role: ground }
+    requires:
+      - id: esd_protection
+        assert:
+          type: path_matches
+          from: { port: VBUS }
+          to:   { port: GND }
+          through: [{ ref: D1 }]                    # D1（PESD5V0S1BA）跨 VBUS_IN–GND
+
+  - id: LDO_RAIL
+    intent: ldo_3v3_regulator
+    members: [U1, C1, C2, C3]
+    ports:
+      - { id: VIN,  net: 5V,  role: power_in }
+      - { id: VOUT, net: 3V3, role: power_out }
+      - { id: GND,  net: GND, role: ground }
+    requires:
+      - id: no_reverse
+        assert: { type: nets_not_equivalent, a: { port: VIN }, b: { port: VOUT } }
+      - id: input_cap
+        assert:
+          type: path_matches
+          from: { port: VIN }
+          to:   { port: GND }
+          through: [{ kind: capacitor }]            # C1（10uF）在 5V–GND
+      - id: output_cap
+        assert:
+          type: path_matches
+          from: { port: VOUT }
+          to:   { port: GND }
+          through: [{ kind: capacitor }]            # C2（10uF）/ C3（100nF）在 3V3–GND
+
+  - id: POWER_INDICATOR
+    intent: power_on_indicator
+    members: [R1, LED1]
+    ports:
+      - { id: VIN, net: 3V3, role: supply }
+      - { id: GND, net: GND, role: ground }
+    requires:
+      - id: current_limit
+        assert:
+          all:
+            - type: path_matches
+              from: { port: VIN }
+              to:   { port: GND }
+              through: [{ ref: R1 }, { ref: LED1 }]   # 3V3 → R1(1k) → LED_A → LED1 → GND
+            - type: no_bypass_path
+              from: { port: VIN }
+              to:   { port: GND }
+              must_pass_through: [{ kind: resistor }]  # 块内任意 VIN→GND 路径必须经过电阻
+      - id: polarity
+        assert:
+          type: path_matches
+          from: { port: VIN }
+          to:   { port: GND }
+          through: [{ ref: R1 }, { ref: LED1, pin_role: anode }]  # LED1 阳极朝向 3V3 侧
+
+  - id: BUZZER_DRIVER
+    intent: npn_buzzer_driver
+    members: [Q1, BZ1, D2, R2]
+    ports:
+      - { id: CTRL, net: BUZZ_IN, role: input }      # 外部控制输入（TP3）
+      - { id: VCC,  net: 3V3,     role: supply }
+      - { id: GND,  net: GND,     role: ground }
+    requires:
+      - id: base_resistor
+        assert:
+          type: path_matches
+          from: { port: CTRL }
+          to:   { port: GND }
+          through: [{ ref: R2 }, { ref: Q1 }]        # BUZZ_IN → R2(1k) → Q1.B；Q1.E→GND
+      - id: flyback_diode
+        assert:
+          type: path_matches
+          from: { port: VCC }
+          to:   { port: GND }
+          through: [{ ref: D2, pin_role: cathode }, { ref: Q1 }]  # D2 阴极接 3V3、阳极接 BUZZ_C（Q1.C）
