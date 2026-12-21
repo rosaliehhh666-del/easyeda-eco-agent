@@ -929,3 +929,32 @@ E2  library-probe        PASS  real library: STM32H750VBT6 -> C404010 (resolved)
 - `test_skeleton.py` 的 stub 断言同步更新（`export` / `selftest` 不再是 `E_NOT_IMPLEMENTED` 占位）。
 
 **⑧ 与验收表（`docs/02`）对照**：G4（重放一致率 100%）、G5（minimality 未触碰）、G8（BOM 导出与 bom_delta、Gerber/STEP SKIP）、G16（能力三态 + critical SKIP → BLOCKED）、G19（轨迹可复现）五项均以真实客户端实跑证据闭环；M1–M3 诚实 SKIP 待 M4 接入真实模型后补跑。
+
+---
+
+## API-27 · M4 多模型接入前置：`eir.llm_provider` 命令适配器骨架（2026-12-21）
+
+**① 背景与定位**
+
+M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志与同版本/同案例集哈希。`matrix.py` 的 `command` provider 契约已就绪（API-22），但缺一个「把真实 LLM 调用接入该契约」的适配器。本轮落地 `src/eir/llm_provider.py`（可 `python -m eir.llm_provider` 调用），并在 `pyproject.toml` 注册 console 入口 `eir-llm-provider = eir.llm_provider:main`；`scripts/llm_provider.py` 改为指向该模块的薄 shim（兼容 `providers.yaml` 旧示例直跑）。
+
+**② 适配器契约（与 `matrix.make_provider_plan_fn` 完全对齐）**
+
+- 接受矩阵 runner 追加的 `--snapshot / --request-file / --diagnosis / --round / --changeset-id / --out`，把合法 `changeset/v1` 写到 `--out` 并 exit 0；非 0 / 超时 / 无输出由 runner 记为 provider 失败。
+- 引擎仍独立复验 schema / 前置条件 / 孤儿器件 / 闭包——**模型不得自述通过**。
+
+**③ 两种运行模式（`--provider`）**
+
+- `builtin`（默认，无需 key）：委托 `planner.plan_changeset` 离线模板，证明适配器契约与矩阵/逐格日志/记录链路，**不代表真实模型**。
+- 真实 provider（`deepseek` / `glm` / `openai` / `anthropic` / `generic`）：走 OpenAI 兼容（或 Anthropic Messages）端点，仅用标准库 `urllib.request`（不新增第三方依赖），把 snapshot + request + diagnosis 组织成 prompt，要求模型产出 changeset/v1 JSON，容错解析 markdown 围栏。
+- 凭据**只从环境变量注入**（`EIR_DEEPSEEK_API_KEY` / `EIR_GLM_API_KEY` / `EIR_OPENAI_API_KEY` / `EIR_ANTHROPIC_API_KEY` / `EIR_LLM_*`），绝不硬编码；**无 key 时回退 builtin 并打印醒目警告**，绝不把「没调模型」伪装成「模型通过」。
+
+**④ 离线全链路实跑（command provider × T1-indicator）**
+
+`eir-llm-provider --provider builtin` 作为 `command` provider 跑 `eir matrix`（`cases/matrix.yaml` T1-indicator，`min-providers 1`），**5 分 20 秒，state=PASS**：`providersPassedAllCases=["llm-adapter-builtin"]`、`baselineMet=true`；逐格日志记录命令/版本/耗时/退出码/`changesetHash`（M2），`commit=b1e47af…` 与 `caseSetHash=sha256:5af28897…` 落盘（M3）。T1 loop 真实收敛（r1 → r2），证明适配器产出的 changeset 能被引擎校验、apply 并收敛。
+
+**⑤ 一个环境关键事实（Windows）**：`matrix` 的 `command` 用 `subprocess` 以 cell 临时目录为 cwd、继承 `os.environ`；在 `uv run` 下 `python` 会被解析到 conda base（无 `eir`），而 `eir-llm-provider` 入口（`.venv/Scripts/`）可稳定解析。故 `providers.yaml` 的真实模型示例改用 `command: ["eir-llm-provider", "--provider", "deepseek"]`（不带裸 `python`），避免 PATH 解析歧义。
+
+**⑥ 单测**：`tests/test_llm_provider.py` 17 项（契约参数解析、`null` diagnosis、无 key 回退、prompt 构造、JSON 提取、真实调用 mock）；全仓 **283 项通过**（266 + 17）。
+
+**⑦ 待办（诚实标注）**：M1 真实多模型单元格仍需 ≥2 家真实 API key 才能实跑；免费匿名端点（OVH / BlockRun 等）存在限额低、模型同质、数据训练条款等问题，不用于参赛验收。适配器已就绪，填入 key 后 `eir matrix` 即可真实跑 M1。

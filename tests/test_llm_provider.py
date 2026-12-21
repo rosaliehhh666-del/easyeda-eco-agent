@@ -1,0 +1,184 @@
+"""Unit tests for eir.llm_provider (M4 command-provider adapter)."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from eir import llm_provider as llm
+
+
+def _write(path: Path, content: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+def _min_snapshot() -> dict:
+    return {
+        "schema": "snapshot/v1",
+        "hashes": {
+            "raw": "sha256:raw", "semantic": "sha256:sem",
+            "intent": "sha256:int", "protected": "sha256:pro",
+        },
+        "components": [],
+        "nets": [],
+        "blocks": {"schema": "blocks/v1", "blocks": []},
+    }
+
+
+class LoadJsonTest(unittest.TestCase):
+    def test_dict(self):
+        p = _write(Path(tempfile.mkdtemp()) / "d.json", '{"a": 1}')
+        self.assertEqual(llm._load_json(str(p), "d"), {"a": 1})
+
+    def test_null_returns_none(self):
+        p = _write(Path(tempfile.mkdtemp()) / "d.json", "null")
+        self.assertIsNone(llm._load_json(str(p), "d"))
+
+    def test_missing_file_raises(self):
+        with self.assertRaises(SystemExit):
+            llm._load_json(str(Path(tempfile.mkdtemp()) / "nope.json"), "d")
+
+    def test_invalid_json_raises(self):
+        p = _write(Path(tempfile.mkdtemp()) / "d.json", "{not json")
+        with self.assertRaises(SystemExit):
+            llm._load_json(str(p), "d")
+
+
+class ProviderConfigTest(unittest.TestCase):
+    def test_defaults(self):
+        cfg = llm._provider_config("deepseek")
+        self.assertEqual(cfg["base_url"], "https://api.deepseek.com/v1")
+        self.assertIsNone(cfg["api_key"])
+        self.assertEqual(cfg["model"], "deepseek-chat")
+
+    def test_env_override(self):
+        with mock.patch.dict(os.environ, {"EIR_GLM_API_KEY": "k", "EIR_GLM_BASE_URL": "http://x"}):
+            cfg = llm._provider_config("glm")
+            self.assertEqual(cfg["api_key"], "k")
+            self.assertEqual(cfg["base_url"], "http://x")
+
+    def test_generic_requires_env(self):
+        cfg = llm._provider_config("generic")
+        self.assertIsNone(cfg["base_url"])
+        self.assertIsNone(cfg["api_key"])
+        self.assertIsNone(cfg["model"])
+
+
+class ExtractJsonTest(unittest.TestCase):
+    def test_plain(self):
+        self.assertEqual(llm._extract_json('{"a": 1}'), {"a": 1})
+
+    def test_markdown_fence(self):
+        text = "ok ```json\n{\"a\": 1}\n``` done"
+        self.assertEqual(llm._extract_json(text), {"a": 1})
+
+    def test_no_object_raises(self):
+        with self.assertRaises(RuntimeError):
+            llm._extract_json("no json here")
+
+    def test_malformed_raises(self):
+        with self.assertRaises(RuntimeError):
+            llm._extract_json("{bad}")
+
+
+class BuildPromptTest(unittest.TestCase):
+    def test_includes_context(self):
+        snap = _min_snapshot()
+        prompt = llm._build_user_prompt(snap, "加指示灯", None, 1)
+        self.assertIn("加指示灯", prompt)
+        self.assertIn("changeset/v1", prompt)
+        self.assertIn('"round": 1', prompt)
+
+    def test_includes_diagnosis_when_present(self):
+        snap = _min_snapshot()
+        prompt = llm._build_user_prompt(snap, "r", {"code": "X"}, 2)
+        self.assertIn("diagnosis", prompt)
+        self.assertIn("X", prompt)
+
+
+class MainTest(unittest.TestCase):
+    """Focus on the adapter's arg parsing + dispatch; planner itself is tested elsewhere."""
+
+    def _run(self, provider, tmp, extra_env=None):
+        snap = _write(tmp / "snap.json", json.dumps(_min_snapshot()))
+        req = _write(tmp / "req.txt", "在 3V3 上加一个电源指示灯。")
+        diag = _write(tmp / "diag.json", "null")
+        out = tmp / "out.json"
+        argv = [
+            "--provider", provider,
+            "--snapshot", str(snap),
+            "--request-file", str(req),
+            "--diagnosis", str(diag),
+            "--round", "1",
+            "--changeset-id", "CS-T",
+            "--out", str(out),
+        ]
+        env = dict(os.environ)
+        env.update(extra_env or {})
+        with mock.patch.dict(os.environ, env, clear=False):
+            code = llm.main(argv)
+        return code, out
+
+    def test_builtin_writes_changeset(self):
+        tmp = Path(tempfile.mkdtemp())
+        doc = {"schema": "changeset/v1", "changesetId": "CS-T", "round": 1, "operations": []}
+        with mock.patch.object(llm.planner, "plan_changeset", return_value=doc) as fake:
+            code, out = self._run("builtin", tmp)
+        self.assertEqual(code, 0)
+        self.assertTrue(fake.called)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["changesetId"], "CS-T")
+
+    def test_builtin_passes_round_and_id(self):
+        tmp = Path(tempfile.mkdtemp())
+        doc = {"schema": "changeset/v1", "changesetId": "CS-T", "round": 1, "operations": []}
+        with mock.patch.object(llm.planner, "plan_changeset", return_value=doc) as fake:
+            self._run("builtin", tmp)
+        _snap, _req, kw = fake.call_args.args[0], fake.call_args.args[1], fake.call_args.kwargs
+        self.assertEqual(kw["round_no"], 1)
+        self.assertEqual(kw["changeset_id"], "CS-T")
+        self.assertIsNone(kw["diagnosis"])
+
+    def test_real_provider_without_key_falls_back(self):
+        tmp = Path(tempfile.mkdtemp())
+        doc = {"schema": "changeset/v1", "changesetId": "CS-T", "round": 1, "operations": []}
+        with mock.patch.object(llm.planner, "plan_changeset", return_value=doc) as fake:
+            code, out = self._run("deepseek", tmp)
+        self.assertEqual(code, 0)
+        self.assertTrue(fake.called)  # fell back to builtin, not a model call
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["changesetId"], "CS-T")
+
+    def test_real_provider_with_key_calls_endpoint(self):
+        tmp = Path(tempfile.mkdtemp())
+        snap = _min_snapshot()
+        valid = {
+            "schema": "changeset/v1",
+            "changesetId": "CS-T",
+            "round": 1,
+            "request": "r",
+            "baseline": {
+                "projectId": "p",
+                "raw": snap["hashes"]["raw"],
+                "semantic": snap["hashes"]["semantic"],
+                "intent": snap["hashes"]["intent"],
+                "protected": snap["hashes"]["protected"],
+            },
+            "preconditions": [],
+            "operations": [{"seq": 1, "op": "set_property", "ref": "R1", "properties": {"Value": "2kΩ"}}],
+            "protectedObjects": [],
+            "blockUpdates": [],
+            "postconditions": [],
+        }
+        with mock.patch.object(llm, "_plan_real", return_value=valid) as fake:
+            code, out = self._run("deepseek", tmp, {"EIR_DEEPSEEK_API_KEY": "k"})
+        self.assertEqual(code, 0)
+        self.assertTrue(fake.called)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["changesetId"], "CS-T")
+
+
+if __name__ == "__main__":
+    unittest.main()

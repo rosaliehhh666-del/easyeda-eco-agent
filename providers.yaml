@@ -8,6 +8,16 @@
 #   --round <n> --changeset-id <id> --out <changeset.json>
 # 命令须把 changeset/v1 JSON 写到 --out 并以退出码 0 返回；非 0 / 超时 / 无输出按失败记录。
 #
+# command 适配器入口（见 src/eir/llm_provider.py，也可 scripts/llm_provider.py 脚本直跑）：
+#   eir-llm-provider --provider <id> [--model <m>]
+# 真实模型凭据只从环境变量注入（绝不硬编码）：
+#   deepseek  EIR_DEEPSEEK_API_KEY（默认 base https://api.deepseek.com/v1）
+#   glm       EIR_GLM_API_KEY      （默认 base https://open.bigmodel.cn/api/paas/v4）
+#   openai    EIR_OPENAI_API_KEY   （默认 base https://api.openai.com/v1）
+#   anthropic EIR_ANTHROPIC_API_KEY（默认 base https://api.anthropic.com）
+#   generic   EIR_LLM_API_KEY + EIR_LLM_BASE_URL + EIR_LLM_MODEL（任意 OpenAI 兼容端点）
+# 无 key 时适配器回退到内置离线模板并打印警告，绝不把「没调模型」伪装成「模型通过」。
+#
 # 说明（如实声明）：真实多模型单元格（M1 底线 ≥2 家、加分 ≥3 家）计划在 M4 接入并运行；
 # 当前仓库只启用离线的参考实现，保证矩阵 / 记录 / 判定链路可离线验证。
 version: 1
@@ -19,18 +29,18 @@ providers:
     type: builtin-template
     note: "确定性参考实现（无模型调用）；用于验证矩阵、逐格日志与判定链路"
 
-  # ── 真实模型接入示例（M4：填好适配器与凭据后取消注释；全部单元格使用同一 commit + 同一案例集）──
-  # - id: deepseek-v4
-  #   name: "DeepSeek V4.1 Flash"
-  #   version: "deepseek-v4.1-flash@2026-12"
+  # ── 真实模型接入示例（M4：填好凭据后取消注释；全部单元格使用同一 commit + 同一案例集）──
+  # - id: deepseek
+  #   name: "DeepSeek Chat"
+  #   version: "deepseek-chat@2026-12"
   #   kind: model
   #   type: command
-  #   command: ["python", "scripts/llm_provider.py", "--provider", "deepseek", "--model", "deepseek-v4.1-flash"]
+  #   command: ["eir-llm-provider", "--provider", "deepseek"]
   #   timeoutSec: 600
-  # - id: claude-sonnet
-  #   name: "Claude Sonnet"
-  #   version: "claude-sonnet-4-5@2026-11"
+  # - id: glm
+  #   name: "Zhipu GLM"
+  #   version: "glm-4.7-flash@2026-12"
   #   kind: model
   #   type: command
-  #   command: ["python", "scripts/llm_provider.py", "--provider", "anthropic", "--model", "claude-sonnet-4-5"]
+  #   command: ["eir-llm-provider", "--provider", "glm"]
   #   timeoutSec: 600
