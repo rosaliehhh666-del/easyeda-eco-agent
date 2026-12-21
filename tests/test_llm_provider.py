@@ -101,6 +101,60 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn("X", prompt)
 
 
+class NormalizeModelDocTest(unittest.TestCase):
+    """Deterministic protocol-field completion for real-model output."""
+
+    def _snap(self):
+        snap = _min_snapshot()
+        snap["project"] = {"projectId": "proj-1"}
+        return snap
+
+    def test_fills_baseline_hashes_verbatim(self):
+        doc = llm._normalize_model_doc(
+            {"operations": [{"op": "remove_component", "ref": "R1"}]},
+            self._snap(), "req", 1, "CS-1",
+        )
+        self.assertEqual(doc["baseline"]["projectId"], "proj-1")
+        self.assertEqual(doc["baseline"]["raw"], "sha256:raw")
+        self.assertEqual(doc["baseline"]["semantic"], "sha256:sem")
+
+    def test_renumbers_seq(self):
+        doc = llm._normalize_model_doc(
+            {"operations": [{"op": "remove_component", "ref": "R1"}, {"op": "remove_component", "ref": "R2"}]},
+            self._snap(), "req", 1, "CS-1",
+        )
+        self.assertEqual([op["seq"] for op in doc["operations"]], [1, 2])
+
+    def test_injects_hashes_match_precondition_first(self):
+        doc = llm._normalize_model_doc(
+            {"operations": [{"op": "remove_component", "ref": "R1"}],
+             "preconditions": [{"type": "editor_active", "kind": "schematic"}]},
+            self._snap(), "req", 1, "CS-1",
+        )
+        types = [c["type"] for c in doc["preconditions"]]
+        self.assertEqual(types[0], "hashes_match")
+        self.assertIn("editor_active", types)
+
+    def test_sets_identity_fields(self):
+        doc = llm._normalize_model_doc(
+            {"operations": [{"op": "remove_component", "ref": "R1"}]},
+            self._snap(), "req", 3, "CS-9",
+        )
+        self.assertEqual(doc["schema"], "changeset/v1")
+        self.assertEqual(doc["round"], 3)
+        self.assertEqual(doc["changesetId"], "CS-9")
+        self.assertEqual(doc["request"], "req")
+
+    def test_overrides_bogus_model_baseline(self):
+        # Even if the model writes a wrong baseline, it is replaced by the snapshot truth.
+        doc = llm._normalize_model_doc(
+            {"baseline": {"projectId": "x", "raw": "sha256:WRONG"},
+             "operations": [{"op": "remove_component", "ref": "R1"}]},
+            self._snap(), "req", 1, "CS-1",
+        )
+        self.assertEqual(doc["baseline"]["raw"], "sha256:raw")
+
+
 class MainTest(unittest.TestCase):
     """Focus on the adapter's arg parsing + dispatch; planner itself is tested elsewhere."""
 

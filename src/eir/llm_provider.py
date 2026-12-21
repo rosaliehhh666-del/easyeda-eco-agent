@@ -37,6 +37,7 @@ requires them):
     glm       : EIR_GLM_API_KEY,      EIR_GLM_BASE_URL      (default https://open.bigmodel.cn/api/paas/v4)
     openai    : EIR_OPENAI_API_KEY,   EIR_OPENAI_BASE_URL   (default https://api.openai.com/v1)
     anthropic : EIR_ANTHROPIC_API_KEY (default https://api.anthropic.com)
+    siliconflow: EIR_SILICONFLOW_API_KEY (default https://api.siliconflow.cn/v1; --model REQUIRED)
     generic   : EIR_LLM_API_KEY,      EIR_LLM_BASE_URL (required), EIR_LLM_MODEL (required)
 
 If the selected real provider has no key configured, we fall back to ``builtin``
@@ -57,14 +58,21 @@ from .errors import EirError
 
 SCHEMA = "changeset/v1"
 
+# How many times to re-ask the model after the engine schema rejects its output, feeding the
+# validator's error back each time. Kept small to bound latency/cost per round.
+_MAX_SCHEMA_RETRIES = 3
+
 # OpenAI-compatible defaults per provider id.
 _DEFAULT_BASE_URL = {
     "deepseek": "https://api.deepseek.com/v1",
     "glm": "https://open.bigmodel.cn/api/paas/v4",
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com",
+    "siliconflow": "https://api.siliconflow.cn/v1",
 }
 # Default model ids per provider (recorded in changeset as provenance only).
+# ``siliconflow`` has no single default model: it is a model-routing gateway that
+# hosts many upstream models, so the model id MUST be given via ``--model``.
 _DEFAULT_MODEL = {
     "deepseek": "deepseek-chat",
     "glm": "glm-4.7-flash",
@@ -86,17 +94,19 @@ def _provider_config(provider: str) -> dict[str, str | None]:
         "glm": "EIR_GLM_API_KEY",
         "openai": "EIR_OPENAI_API_KEY",
         "anthropic": "EIR_ANTHROPIC_API_KEY",
+        "siliconflow": "EIR_SILICONFLOW_API_KEY",
     }.get(provider)
     base_env = {
         "deepseek": "EIR_DEEPSEEK_BASE_URL",
         "glm": "EIR_GLM_BASE_URL",
         "openai": "EIR_OPENAI_BASE_URL",
         "anthropic": "EIR_ANTHROPIC_BASE_URL",
+        "siliconflow": "EIR_SILICONFLOW_BASE_URL",
     }.get(provider)
     return {
         "base_url": os.environ.get(base_env) or _DEFAULT_BASE_URL[provider],
         "api_key": os.environ.get(key_env),
-        "model": _DEFAULT_MODEL[provider],
+        "model": _DEFAULT_MODEL.get(provider),
     }
 
 
@@ -112,7 +122,7 @@ def _load_json(path: str, what: str) -> Any:
     return value
 
 
-def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[str, Any] | None, round_no: int) -> str:
+def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[str, Any] | None, round_no: int, feedback: str | None = None) -> str:
     """Assemble the prompt sent to a real model for one planning round."""
     components = snapshot.get("components") or []
     nets = snapshot.get("nets") or []
@@ -127,6 +137,13 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
     }
     if diagnosis:
         context["diagnosis"] = diagnosis
+    feedback_note = ""
+    if feedback:
+        feedback_note = (
+            "\n\nIMPORTANT — your previous output was rejected by the schema validator with this "
+            "error:\n" + feedback + "\nFix ONLY the reported problem and produce a complete, valid "
+            "changeset/v1 JSON again.\n"
+        )
     return (
         "You are an electronic-design assistant that edits an existing schematic by producing a "
         "structured changeset/v1 JSON document. Do NOT modify the design beyond what the request "
@@ -137,8 +154,42 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
         "set_property, replace_component, ensure_net_label, ensure_connection, disconnect_pin). "
         "The engine will independently validate schema, preconditions, orphan components and "
         "closure; do not claim success yourself.\n\n"
+        "FIELD REQUIREMENTS (follow exactly):\n"
+        "- schema: the literal string \"changeset/v1\".\n"
+        "- changesetId: a string id (use the one given, or any unique string).\n"
+        "- round: the integer round number from Context.\n"
+        "- request: the request text.\n"
+        "- baseline: a JSON object with exactly: projectId (any non-empty string, e.g. "
+        "\"unknown-project\"), plus the four keys raw / semantic / intent / protected whose values "
+        "MUST be copied verbatim from Context.baseline_hashes (they are \"sha256:...\" strings).\n"
+        "- preconditions: an array whose FIRST element MUST be "
+        "{\"type\": \"hashes_match\", \"expect\": {raw, semantic, intent, protected}} with the same "
+        "four hash values copied from Context.baseline_hashes. You may add further preconditions "
+        "only if needed.\n"
+        "- operations: the actual edits, using only the allowed op enum above. Follow the EXACT "
+        "field shape for each op (do NOT nest component data under a 'component' key):\n"
+        "  * ensure_component: {\"seq\": 1, \"op\": \"ensure_component\", \"ref\": \"LED1\", "
+        "\"name\": \"LED\", \"at\": [x, y], \"properties\": {\"Value\": \"...\"}}  "
+        "(ref + name required; name is the device name/description).\n"
+        "  * remove_component: {\"seq\": 1, \"op\": \"remove_component\", \"ref\": \"R1\"}\n"
+        "  * set_property: {\"seq\": 1, \"op\": \"set_property\", \"ref\": \"R1\", "
+        "\"properties\": {\"Value\": \"2k\"}}\n"
+        "  * replace_component: {\"seq\": 1, \"op\": \"replace_component\", \"ref\": \"R1\", "
+        "\"name\": \"...\"}\n"
+        "  * ensure_net_label: {\"seq\": 1, \"op\": \"ensure_net_label\", \"net\": \"3V3\", "
+        "\"at\": [x, y]}\n"
+        "  * ensure_connection: {\"seq\": 1, \"op\": \"ensure_connection\", \"from\": \"LED1.1\", "
+        "\"to\": \"R3.2\"}  (from/to are BOTH pins as 'REF.PIN', e.g. 'LED1.1'; alternatively "
+        "connect a pin to an existing NET name via {\"from\": \"LED1.2\", \"net\": \"GND\"}. "
+        "IMPORTANT: 'to' must be a 'REF.PIN' pin, never a bare net name; to join a net use the "
+        "'net' field instead of 'to').\n"
+        "  * disconnect_pin: {\"seq\": 1, \"op\": \"disconnect_pin\", \"pin\": \"LED1.1\"}\n"
+        "Use the component refs and nets exactly as they appear in Context; do not invent "
+        "device UUIDs or library ids unless the request explicitly gives them.\n"
+        "- protectedObjects / blockUpdates / postconditions: arrays (may be empty if not needed).\n\n"
         "Context JSON:\n"
         + json.dumps(context, ensure_ascii=False, indent=2)
+        + feedback_note
     )
 
 
@@ -242,24 +293,92 @@ def _extract_json(text: str) -> dict[str, Any]:
     return obj
 
 
-def _plan_real(provider: str, snapshot: dict[str, Any], request: str, diagnosis: dict[str, Any] | None, round_no: int) -> dict[str, Any]:
+def _plan_real(
+    provider: str,
+    snapshot: dict[str, Any],
+    request: str,
+    diagnosis: dict[str, Any] | None,
+    round_no: int,
+    model: str | None = None,
+    feedback: str | None = None,
+) -> dict[str, Any]:
     cfg = _provider_config(provider)
+    # ``--model`` overrides the provider default; required for gateways (siliconflow)
+    # that have no single default model id.
+    model_id = model or cfg.get("model")
+    if not model_id:
+        raise RuntimeError(
+            f"provider '{provider}' has no default model; pass --model (e.g. --model Qwen/Qwen3-8B)"
+        )
     system = (
         "You output a single changeset/v1 JSON object for an EDA agent. Be conservative and "
         "minimal: only touch what the request asks. Follow the schema exactly."
     )
-    user = _build_user_prompt(snapshot, request, diagnosis, round_no)
+    user = _build_user_prompt(snapshot, request, diagnosis, round_no, feedback=feedback)
     if provider == "anthropic":
-        text = _post_anthropic(cfg["base_url"], cfg["api_key"], cfg["model"], system, user)
+        text = _post_anthropic(cfg["base_url"], cfg["api_key"], model_id, system, user)
     else:
-        text = _post_openai(cfg["base_url"], cfg["api_key"], cfg["model"], system, user)
+        text = _post_openai(cfg["base_url"], cfg["api_key"], model_id, system, user)
     return _extract_json(text)
+
+
+def _normalize_model_doc(
+    doc: dict[str, Any],
+    snapshot: dict[str, Any],
+    request: str,
+    round_no: int,
+    changeset_id: str,
+) -> dict[str, Any]:
+    """Deterministically fill the mechanical protocol fields of a model-produced changeset.
+
+    The model is responsible for the *semantic* content (which components to touch, how to
+    connect them). The engine-protocol fields that can be computed deterministically — the
+    baseline hashes, the ``seq`` ordering, the ``hashes_match`` precondition, and the identity
+    fields — are filled here so a model never has to hand-write a sha256 (which it cannot
+    reliably reproduce). This mirrors how real evaluation harnesses separate semantic decision
+    from mechanical schema assembly; the model's edits are still re-validated by the engine.
+    """
+    from . import changeset
+
+    hashes = snapshot.get("hashes") or {}
+    project = snapshot.get("project") or {}
+    project_id = str(project.get("projectId") or "unknown-project")
+
+    # 1. baseline: copy the four hashes verbatim from the snapshot.
+    doc["baseline"] = {
+        "projectId": project_id,
+        **{k: hashes[k] for k in changeset.BASELINE_HASH_KEYS},
+    }
+
+    # 2. identity fields.
+    doc["schema"] = "changeset/v1"
+    doc["round"] = round_no
+    doc["changesetId"] = changeset_id
+    doc.setdefault("request", request)
+
+    # 3. seq: renumber operations 1..n in order (seq carries no semantic meaning).
+    ops = doc.get("operations")
+    if isinstance(ops, list):
+        for index, op in enumerate(ops, start=1):
+            if isinstance(op, dict):
+                op["seq"] = index
+
+    # 4. preconditions: ensure the first entry is the hashes_match guard, preserving any
+    #    other preconditions the model declared.
+    pre = doc.get("preconditions")
+    if not isinstance(pre, list):
+        pre = []
+    guard = {"type": "hashes_match", "expect": {k: hashes[k] for k in changeset.BASELINE_HASH_KEYS}}
+    pre = [guard] + [c for c in pre if isinstance(c, dict) and c.get("type") != "hashes_match"]
+    doc["preconditions"] = pre
+
+    return doc
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="command provider adapter for eir matrix")
     parser.add_argument("--provider", default=os.environ.get("EIR_LLM_PROVIDER", "builtin"),
-                        help="builtin | deepseek | glm | openai | anthropic | generic")
+                        help="builtin | deepseek | glm | openai | anthropic | siliconflow | generic")
     parser.add_argument("--model", help="override the default model id for the provider")
     # Contract args appended by the matrix runner:
     parser.add_argument("--snapshot", required=True)
@@ -298,13 +417,32 @@ def main(argv: list[str] | None = None) -> int:
                     changeset_id=args.changeset_id,
                 )
             else:
-                doc = _plan_real(provider, snapshot, request, diagnosis, args.round)
-                # Re-run the engine's own preconditions so an invalid model output
-                # fails loudly here instead of reaching the executor silently.
                 from . import changeset
-                changeset.check_preconditions(doc, snapshot)
-                doc.setdefault("round", args.round)
-                doc.setdefault("changesetId", args.changeset_id)
+                # Self-correct loop: ask the model, validate against the engine schema; if the
+                # schema rejects the output, feed the validator's error back to the model and
+                # retry (up to _MAX_SCHEMA_RETRIES). This lets a weaker model fix mechanical
+                # field mistakes (e.g. using a net name where a 'REF.PIN' is required) while the
+                # engine remains the sole authority on validity — the model never self-reports.
+                feedback: str | None = None
+                doc: dict[str, Any] | None = None
+                last_err: EirError | None = None
+                for _attempt in range(_MAX_SCHEMA_RETRIES):
+                    raw_doc = _plan_real(
+                        provider, snapshot, request, diagnosis, args.round,
+                        model=args.model, feedback=feedback,
+                    )
+                    # Fill deterministic protocol fields (baseline hashes, seq, hashes_match
+                    # precondition, identity) so the model only supplies semantic edits.
+                    doc = _normalize_model_doc(raw_doc, snapshot, request, args.round, args.changeset_id)
+                    try:
+                        changeset.check_preconditions(doc, snapshot)
+                        break
+                    except EirError as exc:
+                        last_err = exc
+                        feedback = f"{exc.code}: {exc.message}"
+                        doc = None
+                if doc is None:
+                    raise (last_err or EirError("E_CHANGESET_INVALID", "model could not produce a valid changeset"))
     except EirError as exc:
         print(json.dumps({"error": {"code": exc.code, "message": exc.message, "detail": exc.detail}}, ensure_ascii=False), file=sys.stderr)
         return 3

@@ -958,3 +958,27 @@ M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志�
 **⑥ 单测**：`tests/test_llm_provider.py` 17 项（契约参数解析、`null` diagnosis、无 key 回退、prompt 构造、JSON 提取、真实调用 mock）；全仓 **283 项通过**（266 + 17）。
 
 **⑦ 待办（诚实标注）**：M1 真实多模型单元格仍需 ≥2 家真实 API key 才能实跑；免费匿名端点（OVH / BlockRun 等）存在限额低、模型同质、数据训练条款等问题，不用于参赛验收。适配器已就绪，填入 key 后 `eir matrix` 即可真实跑 M1。
+
+---
+
+## API-28 · M4 真实模型接入：适配器增强（normalize + 自修复重试 + siliconflow）与真实模型验证结论（2026-12-21）
+
+**① 本轮代码改动（`src/eir/llm_provider.py`）**
+
+- **新增 `siliconflow` provider**：`EIR_SILICONFLOW_API_KEY`，默认 base `https://api.siliconflow.cn/v1`；无默认 model（网关类），必须 `--model`。
+- **修复 `--model` 透传**：原实现解析了 `--model` 但 `_plan_real` 只读默认 model，`--model` 实际无效；现正确透传（`_plan_real(..., model=...)`）。
+- **prompt 强化**：写明 `baseline` 四个 sha256 哈希来源（`Context.baseline_hashes`）、7 个 op 的精确字段形状、`ensure_connection` 的 `from`/`to` 必须是 `REF.PIN`（连网络用 `net` 字段）。
+- **`_normalize_model_doc`**：确定性补齐机械协议字段——`baseline`（projectId + 四哈希，覆盖模型可能填错的值）、`seq` 按序重排 1..n、`preconditions[0]` 为 `hashes_match`（保留模型声明的其他条件）、`schema/round/changesetId/request`。模型只负责语义编辑，引擎仍独立校验。
+- **schema 自修复重试**（`_MAX_SCHEMA_RETRIES=3`）：模型输出被 `changeset.check_preconditions` 拒绝时，把引擎错误（如 `operations[2].to: must be a pin 'REF.PIN'`）回传重试，最终仍不合法则按原错误 exit 3（`E_PROVIDER_FAILED`）。
+
+**② 单测**：`tests/test_llm_provider.py` 新增 `NormalizeModelDocTest` 5 项（baseline 哈希逐字复制、seq 重排、hashes_match 前置注入、identity 字段、覆盖模型错误 baseline）；全仓 **288 passed, 10 subtests passed**。
+
+**③ 真实模型验证（实际运行）**
+
+- 智谱 `glm-4-flash`：✅ Key 可用；`eir-llm-provider --provider glm --model glm-4-flash` 对简单需求（「在 3V3 上加一个电源指示灯」）产出合法 changeset 并 exit 0（`ensure_component` LED/R + `ensure_connection` 经引擎 `check_preconditions` 通过）——**真实 LLM → 结构化 changeset 链路首次打通**。
+- 智谱 `glm-4.5-air` / `glm-4.6`：❌ HTTP 429 `1113 余额不足或无可用资源包`。
+- DeepSeek（轮换后 Key）：❌ HTTP 402 `insufficient_balance_error`。
+- **T1 案例严格验收（matrix，`state=PASSED, minRounds=2`）**：❌ 不稳定 → cell `state: INVALID / E_PROVIDER_FAILED`（exit 3）。实测失败形态：模型反复把网络名填进 `to`（如 `{"from":"LED2.2","to":"3V3"}`）；重试多轮后偶发 malformed JSON。归因：免费档弱模型对精确 schema 与多轮纠错的遵循不足（非代码 bug；引擎错误定位准确）。
+- SiliconFlow：未注册/未配置（`providers.local.yaml` 已预留配置）。
+
+**④ 结论与交接**：真实模型链路基础设施（适配器 / prompt / normalize / 自修复 / matrix 记录）已就绪并通过单测与单需求真实调用；M1 真实多模型单元格的硬阻塞是**模型能力（需付费强模型或换厂商）**，交接文档见 `docs/11-交接文档.md`。
