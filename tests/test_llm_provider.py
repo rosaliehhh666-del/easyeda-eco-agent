@@ -100,6 +100,21 @@ class BuildPromptTest(unittest.TestCase):
         self.assertIn("diagnosis", prompt)
         self.assertIn("X", prompt)
 
+    def test_prompt_describes_block_updates_shape(self):
+        snap = _min_snapshot()
+        prompt = llm._build_user_prompt(snap, "r", None, 1)
+        self.assertIn("blockUpdates", prompt)
+        self.assertIn("addMembers", prompt)
+
+    def test_prompt_lists_available_library_parts(self):
+        snap = _min_snapshot()
+        snap["components"] = [
+            {"ref": "LED1", "manufacturerPart": "KT-0603R", "value": None, "lcscPartName": "0603 红灯 高亮"}
+        ]
+        prompt = llm._build_user_prompt(snap, "r", None, 1)
+        self.assertIn("available_parts", prompt)
+        self.assertIn("KT-0603R", prompt)
+
 
 class NormalizeModelDocTest(unittest.TestCase):
     """Deterministic protocol-field completion for real-model output."""

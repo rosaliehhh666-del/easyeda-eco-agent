@@ -5,7 +5,9 @@
 version: 1
 cases:
   - id: T1-indicator
-    description: "模糊需求触发闭环纠错：r1 current_limit 拦截回滚 → r2 补限流电阻提交"
+    # 需求故意不提限流电阻（保留纠错空间），但明确「再增加一路」——基线已有指示灯，
+    # 不加「再」字时强模型可辩护地把需求读成「确保已存在」而产出 no-op（12/22 DeepSeek 实测）。
+    description: "模糊需求触发闭环纠错：r1 若只加 LED 会被 current_limit 拦截 → 补限流电阻提交；强模型可能 r1 一次做对（rounds=1）"
     requestFile: t1-indicator/request.md
     project: _baseline/board
     blocks: _baseline/blocks.yaml
@@ -13,4 +15,8 @@ cases:
     maxIters: 5
     expect:
       state: PASSED
-      minRounds: 2
+      # 需求真正被满足的判据（docs/04 T1 判据表「最终 BOM +2/-0/~0」）：新 LED + 新限流电阻，
+      # 按提交事务的**实际工程差异**判定（不信 changeset 自声明的 postconditions，no-op 无法满足）。
+      # rounds 不设下限：r1 直接做对是模型能力而非失败；「自主纠错 ≥2 轮」的证据由
+      # 离线模板轨迹（cases/t1-indicator/run.py，G17）承担。
+      bomDelta: { add: 2, remove: 0, replace: 0 }

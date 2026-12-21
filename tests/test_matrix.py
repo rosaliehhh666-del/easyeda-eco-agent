@@ -115,7 +115,8 @@ class LoaderTest(unittest.TestCase):
         self.assertIn("T1-indicator", ids)
         t1 = next(c for c in case_doc["cases"] if c["id"] == "T1-indicator")
         self.assertIn("指示灯", t1["request"])
-        self.assertEqual(t1["expect"], {"state": "PASSED", "minRounds": 2})
+        self.assertIn("再增加", t1["request"])  # no-op-proof wording: baseline already has an indicator
+        self.assertEqual(t1["expect"], {"state": "PASSED", "bomDelta": {"add": 2, "remove": 0, "replace": 0}})
         self.assertTrue(Path(t1["project"]).is_dir())
         self.assertTrue(Path(t1["blocks"]).is_file())
         self.assertTrue(Path(t1["suite"]).is_file())
@@ -398,6 +399,100 @@ class RunMatrixTest(unittest.TestCase):
             self.assertEqual([c["name"] for c in judged["checks"] if not c["ok"]], ["minRounds"])
             judged_ok = matrix._judge_cell({"state": "NOT_CONVERGED", "code": "E_MAX_ITERS", "minRounds": 2}, {"state": "NOT_CONVERGED", "ok": False, "rounds": 3, "code": "E_MAX_ITERS"})
             self.assertTrue(judged_ok["passed"])
+
+    def test_bom_delta_expectation_judges_applied_diff(self) -> None:
+        committed = {
+            "state": "PASSED",
+            "ok": True,
+            "rounds": 1,
+            "code": None,
+            "trajectory": {
+                "rounds": [
+                    {
+                        "round": 1,
+                        "outcome": {
+                            "state": "COMMITTED",
+                            "transaction": {"diff": {"components": {"added": ["LED2", "R10"], "removed": [], "changed": []}}},
+                        },
+                    }
+                ]
+            },
+        }
+        judged = matrix._judge_cell({"state": "PASSED", "bomDelta": {"add": 2, "remove": 0, "replace": 0}}, committed)
+        self.assertTrue(judged["passed"], judged)
+        # a no-op changeset (nothing actually applied) cannot satisfy the expectation
+        noop = {
+            "state": "PASSED",
+            "ok": True,
+            "rounds": 1,
+            "code": None,
+            "trajectory": {
+                "rounds": [
+                    {
+                        "round": 1,
+                        "outcome": {
+                            "state": "COMMITTED",
+                            "transaction": {"diff": {"components": {"added": [], "removed": [], "changed": []}}},
+                        },
+                    }
+                ]
+            },
+        }
+        judged_noop = matrix._judge_cell({"state": "PASSED", "bomDelta": {"add": 2, "remove": 0, "replace": 0}}, noop)
+        self.assertFalse(judged_noop["passed"])
+        self.assertEqual([c["name"] for c in judged_noop["checks"] if not c["ok"]], ["bomDelta"])
+        # replace counts only device/symbol/footprint swaps, not value tweaks
+        replaced = {
+            "state": "PASSED",
+            "ok": True,
+            "rounds": 1,
+            "code": None,
+            "trajectory": {
+                "rounds": [
+                    {
+                        "round": 1,
+                        "outcome": {
+                            "state": "COMMITTED",
+                            "transaction": {
+                                "diff": {
+                                    "components": {
+                                        "added": [],
+                                        "removed": [],
+                                        "changed": [{"ref": "U1", "fields": ["device"]}, {"ref": "R1", "fields": ["value"]}],
+                                    }
+                                }
+                            },
+                        },
+                    }
+                ]
+            },
+        }
+        judged_rep = matrix._judge_cell({"state": "PASSED", "bomDelta": {"add": 0, "remove": 0, "replace": 1}}, replaced)
+        self.assertTrue(judged_rep["passed"], judged_rep)
+
+    def test_bom_delta_manifest_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = Path(tmp_name)
+            _write_case_manifest(root)
+            manifest = root / "cases" / "matrix.yaml"
+            manifest.write_text(
+                "version: 1\ncases:\n  - {id: A, request: x, project: board, expect: {state: PASSED, bomDelta: {add: -1}}}\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                matrix.load_matrix_cases(manifest)
+            manifest.write_text(
+                "version: 1\ncases:\n  - {id: A, request: x, project: board, expect: {state: PASSED, bomDelta: {}}}\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                matrix.load_matrix_cases(manifest)
+            manifest.write_text(
+                "version: 1\ncases:\n  - {id: A, request: x, project: board, expect: {state: PASSED, bomDelta: {add: 2}}}\n",
+                encoding="utf-8",
+            )
+            doc = matrix.load_matrix_cases(manifest)
+            self.assertEqual(doc["cases"][0]["expect"], {"state": "PASSED", "bomDelta": {"add": 2}})
 
     def test_baseline_requirement(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_name:

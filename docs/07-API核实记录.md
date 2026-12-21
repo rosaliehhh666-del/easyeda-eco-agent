@@ -1005,3 +1005,25 @@ M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志�
 - 途中修复记录：第一次实跑 verify FAIL 曝光两个真实缺口——① `disconnect_pin` 读回按最终快照判「引脚应无网络」，被同引脚后续 `ensure_connection` 覆盖即误报（本 API 的 superseded 语义修复）；② `POWER_INPUT.RAIL` 端口声明 5V 在 5V 网消失后 `E_PORT_UNRESOLVED`（案例级 blocks.yaml 承载端口改网修复）。两处均以单测回归保护。
 
 **④ 结论**：T3（可选加分项）已脚本化并真实客户端实跑 PASS；`cases/run-all.sh` 全部已脚本化案例齐备。verify 的读回证明获得「op 序列覆盖」语义，为后续任何「引脚改接网络」类 changeset 提供正确校验。
+
+---
+
+## API-30 · DeepSeek 充值后真实模型跑 T1：判据修正（`bomDelta`）与适配器 prompt 三处修复（2026-12-22）
+
+**① 背景**：DeepSeek 充值后 Key 可用（`/v1/models`：`deepseek-flash`、`deepseek-v4-pro`；`deepseek-chat`/`deepseek-v4-flash`/`deepseek-v4-pro` 均可调）。`providers.local.yaml` 新增 `deepseek-v4-pro`（`--provider deepseek --model deepseek-v4-pro`，凭据 `EIR_DEEPSEEK_API_KEY`）。
+
+**② 判定倒挂 → 方案 1 落实**（旧 request「在 3V3 上加一个电源指示灯。」+ `expect.minRounds: 2`）：
+- 实跑（3m30s）：r1 合法 changeset、`COMMITTED`、`state=PASSED`、`rounds=1` —— 但 cell FAIL（`minRounds` expected 2 actual 1）。r1 的 3 条 `ensure_connection` 全是基线已有连接（`R1.2→3V3`、`LED1.2→GND`、`LED1.1/R1.1` 同网 `LED_A`）——基线本就有一路合规指示灯，模型把「加一个」合理读成「确保已有」，产出 **no-op**。属案例文本歧义 + 强模型「r1 一次做对」的判据倒挂，非模型错误。
+- 修复：`cases/matrix.yaml` T1 `expect` 去掉 `minRounds`，改为 `bomDelta {add: 2, remove: 0, replace: 0}`（按提交事务**实际工程差异**判定，no-op 无法满足）；`cases/t1-indicator/request.md` 改为「在 3V3 上**再增加一路**电源指示灯。」消除 no-op 读法（保留「不提限流电阻」的纠错空间）；G17「自主纠错 ≥2 轮」证据不变（`cases/t1-indicator/run.py` 离线模板轨迹）。`matrix.py` 新增 `expect.bomDelta` 校验 + `_committed_bom_delta`（读 round 的 `outcome.transaction.diff.components`，真实结构；初版误读 round 级 `transaction` → 恒为 0，已修并同步 `test_matrix` 夹具为真实嵌套）。
+
+**③ 适配器 prompt 三处修复**（每次修复后重跑，失败逐层暴露）：
+1. `blockUpdates` 格式：模型写 `{block, op, members}` → `E_CHANGESET_INVALID`。prompt 明确 `block` + `addMembers`/`removeMembers`/`removeBlock` 三选一，且 `ensure_component` 新建器件必须经 `addMembers` 归块；
+2. 器件 `name`：模型写 `LED`/`Resistor` → `E_UNRESOLVABLE`。context 新增 `available_parts`（来自 snapshot.components 的 `manufacturerPart`），prompt 要求 `ensure_component.name` 必须取其一（`KT-0603R`、`0603WAF1001T5E`），泛称会失败；
+3. `ensure_connection`：模型写 `{from: R3.1, to: LED2.1}`（两端都是新引脚）→ `E_UNRESOLVABLE: needs a net label or a connected target pin`。prompt 明确优先用 `net`（新网络名自动创建），`to` 只能指向**已连接**引脚；两个新引脚须共用同一 `net` 名桥接（`LED2_A`），与 planner T1 模板一致。
+
+**④ 最终实跑（`eir matrix --cases cases/ --providers providers.local.yaml --record --min-providers 1 --provider deepseek-v4-pro`，3m26s，provider r1 96.7s）**：
+- cell **PASSED**：`state PASSED` ✓ + `bomDelta {add:2, remove:0, replace:0}` ✓（r1 `COMMITTED`、`rounds=1`）；summary `passed 1/1`、`providersPassedAllCases=["deepseek-v4-pro"]`、`baselineMet=true`（`--min-providers 1`，单格验证）。
+- r1 changeset：`ensure_component R3 (0603WAF1001T5E)` + `LED2 (KT-0603R)`；`R3.2→3V3`、`R3.1→LED2_A`、`LED2.1→LED2_A`、`LED2.2→GND`；`blockUpdates [{block: POWER_INDICATOR, addMembers: [LED2, R3]}]`。
+- 单测 **298 passed**（新增 prompt 断言 2 项：`blockUpdates` 格式、`available_parts`）。
+
+**⑤ 状态**：M1 已达 1/2 家（DeepSeek 通过 T1）；第二家待补（智谱充值 `glm-4.5-air` / SiliconFlow 等），随后 `--min-providers 2` 跑矩阵 + `eir selftest --all` 让 M1–M3 转 PASS。

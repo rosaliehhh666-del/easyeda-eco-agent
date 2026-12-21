@@ -127,6 +127,19 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
     components = snapshot.get("components") or []
     nets = snapshot.get("nets") or []
     blocks = snapshot.get("blocks") or {}
+    # Real library device names already present on the board — the ONLY names a real model
+    # can reuse for ensure_component (generic words like "LED"/"Resistor" do not resolve).
+    available_parts: list[dict[str, Any]] = []
+    seen_parts: set[str] = set()
+    for comp in components:
+        if not isinstance(comp, dict):
+            continue
+        mpn = comp.get("manufacturerPart")
+        if mpn and str(mpn) not in seen_parts:
+            seen_parts.add(str(mpn))
+            available_parts.append(
+                {"name": str(mpn), "value": comp.get("value"), "description": comp.get("lcscPartName")}
+            )
     context = {
         "request": request,
         "round": round_no,
@@ -134,6 +147,7 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
         "nets": nets,
         "blocks": blocks,
         "baseline_hashes": snapshot.get("hashes"),
+        "available_parts": available_parts,
     }
     if diagnosis:
         context["diagnosis"] = diagnosis
@@ -168,9 +182,12 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
         "only if needed.\n"
         "- operations: the actual edits, using only the allowed op enum above. Follow the EXACT "
         "field shape for each op (do NOT nest component data under a 'component' key):\n"
-        "  * ensure_component: {\"seq\": 1, \"op\": \"ensure_component\", \"ref\": \"LED1\", "
-        "\"name\": \"LED\", \"at\": [x, y], \"properties\": {\"Value\": \"...\"}}  "
-        "(ref + name required; name is the device name/description).\n"
+        "  * ensure_component: {\"seq\": 1, \"op\": \"ensure_component\", \"ref\": \"LED2\", "
+        "\"name\": \"KT-0603R\", \"at\": [x, y], \"properties\": {\"Value\": \"...\"}}  "
+        "(ref + name required). IMPORTANT: name MUST be one of Context.available_parts[].name "
+        "(a real library device name, e.g. \"KT-0603R\" for an LED, \"0603WAF1001T5E\" for a "
+        "resistor). Generic words like \"LED\" or \"Resistor\" do NOT resolve and fail with "
+        "E_UNRESOLVABLE. libraryUuid may be omitted (default library is used).\n"
         "  * remove_component: {\"seq\": 1, \"op\": \"remove_component\", \"ref\": \"R1\"}\n"
         "  * set_property: {\"seq\": 1, \"op\": \"set_property\", \"ref\": \"R1\", "
         "\"properties\": {\"Value\": \"2k\"}}\n"
@@ -178,15 +195,27 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
         "\"name\": \"...\"}\n"
         "  * ensure_net_label: {\"seq\": 1, \"op\": \"ensure_net_label\", \"net\": \"3V3\", "
         "\"at\": [x, y]}\n"
-        "  * ensure_connection: {\"seq\": 1, \"op\": \"ensure_connection\", \"from\": \"LED1.1\", "
-        "\"to\": \"R3.2\"}  (from/to are BOTH pins as 'REF.PIN', e.g. 'LED1.1'; alternatively "
-        "connect a pin to an existing NET name via {\"from\": \"LED1.2\", \"net\": \"GND\"}. "
-        "IMPORTANT: 'to' must be a 'REF.PIN' pin, never a bare net name; to join a net use the "
-        "'net' field instead of 'to').\n"
+        "  * ensure_connection: PREFERRED form {\"seq\": 3, \"op\": \"ensure_connection\", "
+        "\"from\": \"R3.2\", \"net\": \"3V3\"} — wire a pin to a net name (a NEW net name is "
+        "created automatically if it does not exist). Alternatively pin-to-pin "
+        "{\"from\": \"LED1.1\", \"to\": \"R1.1\"} where 'to' must be an already CONNECTED pin "
+        "'REF.PIN'. IMPORTANT: 'to' must never be a bare net name; and TWO NEWLY-ADDED pins "
+        "(not yet connected) must be joined by giving both the same net name via the 'net' "
+        "field (e.g. {\"from\":\"R3.1\",\"net\":\"LED2_A\"} and {\"from\":\"LED2.1\","
+        "\"net\":\"LED2_A\"}), NOT with 'to' (a fresh pin has no net yet → E_UNRESOLVABLE).\n"
         "  * disconnect_pin: {\"seq\": 1, \"op\": \"disconnect_pin\", \"pin\": \"LED1.1\"}\n"
         "Use the component refs and nets exactly as they appear in Context; do not invent "
         "device UUIDs or library ids unless the request explicitly gives them.\n"
-        "- protectedObjects / blockUpdates / postconditions: arrays (may be empty if not needed).\n\n"
+        "- blockUpdates: an array of block-membership updates. Each entry MUST be an object with "
+        "\"block\" (an existing block id from Context.blocks) plus exactly one of:\n"
+        "  * \"addMembers\": [\"LED2\", \"R3\"]  (designators to add to that block)\n"
+        "  * \"removeMembers\": [\"Q1\"]\n"
+        "  * \"removeBlock\": true\n"
+        "  Do NOT use keys like 'op' or 'members'. Example: "
+        "{\"block\": \"POWER_INDICATOR\", \"addMembers\": [\"LED2\", \"R3\"]}.\n"
+        "  IMPORTANT: every component created by ensure_component MUST be assigned to an existing "
+        "block via blockUpdates.addMembers (otherwise the engine rejects it as an orphan component).\n"
+        "- protectedObjects / postconditions: arrays (may be empty if not needed).\n\n"
         "Context JSON:\n"
         + json.dumps(context, ensure_ascii=False, indent=2)
         + feedback_note

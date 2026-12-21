@@ -18,7 +18,9 @@ are supported:
 Every cell = one case × one provider, executed on a fresh temporary copy of the
 case's baseline project so cells never contaminate each other or the repo.
 A cell passes when the loop outcome matches the case's ``expect`` block
-(default: ``state == PASSED``; optional ``minRounds`` / ``maxRounds`` / ``code``).
+(default: ``state == PASSED``; optional ``minRounds`` / ``maxRounds`` / ``code``
+/ ``bomDelta`` — the latter judges the *applied* project diff of the committed
+transaction, so a no-op changeset cannot satisfy it).
 ``--record`` keeps a per-(case × provider) log with command, model version,
 duration and exit code (M2 acceptance item) plus the loop artifacts.
 """
@@ -153,6 +155,20 @@ def load_matrix_cases(path: str | Path) -> dict[str, Any]:
             expect["code"] = str(expect_raw["code"])
         if "minRounds" in expect and "maxRounds" in expect and expect["minRounds"] > expect["maxRounds"]:
             raise ValueError(f"case {cid!r}: expect.minRounds > expect.maxRounds")
+        if expect_raw.get("bomDelta") is not None:
+            bom_raw = expect_raw["bomDelta"]
+            if not isinstance(bom_raw, dict) or not bom_raw:
+                raise ValueError(f"case {cid!r}: expect.bomDelta must be a non-empty mapping")
+            bom_expect: dict[str, int] = {}
+            for key in ("add", "remove", "replace"):
+                if key in bom_raw:
+                    value = bom_raw[key]
+                    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                        raise ValueError(f"case {cid!r}: expect.bomDelta.{key} must be a non-negative integer")
+                    bom_expect[key] = value
+            if not bom_expect:
+                raise ValueError(f"case {cid!r}: expect.bomDelta needs at least one of add/remove/replace")
+            expect["bomDelta"] = bom_expect
 
         cases.append(
             {
@@ -411,6 +427,37 @@ def make_provider_plan_fn(
 # ---------------------------------------------------------------------------
 
 
+def _committed_bom_delta(report: dict[str, Any]) -> dict[str, int] | None:
+    """BOM-level delta of the committed transaction, from the applied project diff.
+
+    This reads what *actually changed* in the cell's project (components
+    added/removed/changed in the executor's diff), not what the changeset's
+    declared postconditions claim — a no-op changeset cannot satisfy a
+    ``bomDelta`` expectation.
+    """
+    for rec in reversed((report.get("trajectory") or {}).get("rounds") or []):
+        if not isinstance(rec, dict):
+            continue
+        outcome = rec.get("outcome") or {}
+        if outcome.get("state") != "COMMITTED":
+            continue
+        # The loop report carries the applied transaction under ``outcome.transaction``
+        # (a round-level ``transaction`` is accepted too for older fixtures).
+        tx = outcome.get("transaction") or rec.get("transaction") or {}
+        comps = ((tx.get("diff") or {}).get("components")) or {}
+        replace = sum(
+            1
+            for item in comps.get("changed") or []
+            if isinstance(item, dict) and any(f in ("device", "symbol", "footprint") for f in (item.get("fields") or []))
+        )
+        return {
+            "add": len(comps.get("added") or []),
+            "remove": len(comps.get("removed") or []),
+            "replace": replace,
+        }
+    return None
+
+
 def _judge_cell(expect: dict[str, Any], report: dict[str, Any]) -> dict[str, Any]:
     state = report.get("state") or ("PASSED" if report.get("ok") else "FAILED")
     rounds = int(report.get("rounds") or 0)
@@ -424,6 +471,11 @@ def _judge_cell(expect: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
         checks.append({"name": "maxRounds", "expected": expect["maxRounds"], "actual": rounds, "ok": rounds <= int(expect["maxRounds"])})
     if "code" in expect:
         checks.append({"name": "code", "expected": expect["code"], "actual": code, "ok": code == expect["code"]})
+    if "bomDelta" in expect:
+        want_bom = expect["bomDelta"]
+        actual_bom = _committed_bom_delta(report)
+        ok = actual_bom is not None and all(actual_bom[key] == want for key, want in want_bom.items())
+        checks.append({"name": "bomDelta", "expected": want_bom, "actual": actual_bom, "ok": ok})
     if want_state == "PASSED" and report.get("ok") is not True:
         checks.append({"name": "ok", "expected": True, "actual": report.get("ok"), "ok": False})
     passed = all(c["ok"] for c in checks)

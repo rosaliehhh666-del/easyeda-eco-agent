@@ -211,7 +211,7 @@ eir selftest --project <copy> --all --out selftest.json   # 全量真实客户�
 
 | 案例 | 输入 | 预期 |
 |---|---|---|
-| **T1** 模糊需求引发纠错（已实跑） | 「在 3V3 上加一个电源指示灯」（**不提限流电阻**） | r1：`POWER_INDICATOR.current_limit` FAIL（`no_bypass_path`）→ 回滚；r2：自动补 1k 电阻 → COMMITTED；`rounds=2`，replay r1 诊断哈希一致、r2 semantic/postconditions 一致 |
+| **T1** 模糊需求引发纠错（已实跑） | 「在 3V3 上**再增加一路**电源指示灯」（**不提限流电阻**；12/22 加「再增加一路」消除 no-op 读法——基线已有指示灯，DeepSeek 实测旧措辞被合理读成 no-op） | 离线模板轨迹：r1 `POWER_INDICATOR.current_limit` FAIL（`no_bypass_path`）→ 回滚；r2 自动补 1k 电阻 → COMMITTED；`rounds=2`，replay 一致（G17 证据）。真实模型矩阵判据：`state PASSED` + 实际 BOM `+2/-0`（`expect.bomDelta`，no-op 无法满足），rounds 不设下限（r1 一次做对是能力） |
 | **I1–I6** 断言套件（已实跑） | `cases/intent/suite.yaml` 12 条内联夹具 | 12/12 correct、6/6 类型覆盖；正例 PASS、反例由本类型判 FAIL |
 | **N1** 回归反例 | 人为破坏 LDO 输出电容 | `RG-LDO` 必须 FAIL（防假测试） |
 | **E2** 不可解析（已实跑） | 换库中不存在的 `STM32H750VBT6-NOPE`（真实库查询确认） | `E_UNRESOLVABLE`（exit 3）、写前预检 `writes=0`、列候选 `STM32H750VBT6` / `STM32H750VBT6TR` |
