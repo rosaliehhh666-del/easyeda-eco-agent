@@ -1027,3 +1027,27 @@ M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志�
 - 单测 **298 passed**（新增 prompt 断言 2 项：`blockUpdates` 格式、`available_parts`）。
 
 **⑤ 状态**：M1 已达 1/2 家（DeepSeek 通过 T1）；第二家待补（智谱充值 `glm-4.5-air` / SiliconFlow 等），随后 `--min-providers 2` 跑矩阵 + `eir selftest --all` 让 M1–M3 转 PASS。
+
+---
+
+## API-31 · M1 达成（≥2 家）：DeepSeek + 智谱 GLM-5.3-Flash 全部 T1 PASS；推理模型 `max_tokens` 与 M2 路径两处修复（2026-12-22）
+
+**① `glm-5.3-flash` 可用（替代 glm-4.5-air 的推荐）**：智谱账户 `glm-4.5-air` 仍 429 `1113 余额不足`；实测 `glm-5.3-flash` 可用（HTTP 200），但它是**推理模型**（响应含 `reasoning_content`；T1 实测 1.6k reasoning + ~1k content）。`providers.local.yaml` 的 glm provider 改为 `glm-5.3-flash`（id/name/version/command 同步）。
+
+**② `_post_openai` 修复（推理模型输出预算）**：
+- 原 payload 无 `max_tokens`，对推理模型实测曾出现 `finish_reason=length` 导致 `content` 为空 → `model reply contained no JSON object`（12/22 DeepSeek 偶发失败）。
+- 新增 `_DEFAULT_MAX_TOKENS = 8192`（`EIR_LLM_MAX_TOKENS` 可覆盖）；`finish_reason == "length"` 时自动翻倍预算重试一次；空 content 给出明确报错。
+
+**③ 真实矩阵（`eir matrix --providers providers.local.yaml --record --min-providers 2 --provider deepseek-v4-pro --provider glm-5.3-flash`，11m05s，含慢客户端）**：
+- **M1 PASS**：`passed 2/2`，`providersPassedAllCases = ["deepseek-v4-pro", "glm-5.3-flash"]`，`baselineMet = true`（`minProviders 2`）。
+- DeepSeek cell：`state PASSED`、`bomDelta {add:2,remove:0,replace:0}`、`rounds=1`（此轮 305s）；
+- GLM-5.3-Flash cell：`state PASSED`、`bomDelta {add:2,remove:0,replace:0}`、`rounds=1`（此轮 58s provider 调用）。
+
+**④ selftest M1–M3（`eir selftest --only M1,M2,M3 --providers <两家 active>.yaml --min-providers 2`，9m08s）→ PASS 3 / FAIL 0 / SKIP 0，退出码 0**：
+- 途中发现 M2 假失败：`glm-5.3-flash` 含 `.` → `Path.with_suffix(".log")` 把 `.3-flash` 当后缀，查 `glm-5.log`（实际 `glm-5.3-flash.log`）。修 `selftest._check_m2` 改为 `log_dir / f"{provider}.log"`，并加 `test_m2_handles_dotted_provider_ids` 回归测试。
+
+**⑤ 环境副作用（已记录）**：Windows **用户级**环境变量 `EIR_DEEPSEEK_API_KEY` 被写成了字面量 `$env:EIR_DEEPSEEK_API_KEY`（某次持久化赋值语法错误）→ 新进程会继承这个假 key，导致 `test_defaults` 等失败、且未显式传 key 时会拿它去 401。单测已改为 `_env_without_eir()` 环境隔离（不再依赖开发者 shell）；建议到「系统环境变量」把该用户变量改正确值或删除。
+
+**⑥ 单测**：**302 passed, 10 subtests passed**（+`_post_openai` max_tokens/重试 2 项、M2 尾缀 1 项）。
+
+**⑦ 结论**：**M1 达成（2/2 家，≥2 门槛）**；M2/M3 PASS；`docs/11`/`docs/12` 的 M1 阻塞解除。剩余：M4 收尾（视频 / README / 验收报告 / 提交）与可选 3 家加分。

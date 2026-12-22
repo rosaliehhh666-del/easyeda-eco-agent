@@ -17,6 +17,13 @@ def _write(path: Path, content: str) -> Path:
     return path
 
 
+def _env_without_eir(**extra: str) -> dict[str, str]:
+    """Ambient env minus any EIR_* vars: tests must not depend on the developer's shell."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("EIR_")}
+    env.update(extra)
+    return env
+
+
 def _min_snapshot() -> dict:
     return {
         "schema": "snapshot/v1",
@@ -51,19 +58,21 @@ class LoadJsonTest(unittest.TestCase):
 
 class ProviderConfigTest(unittest.TestCase):
     def test_defaults(self):
-        cfg = llm._provider_config("deepseek")
+        with mock.patch.dict(os.environ, _env_without_eir(), clear=True):
+            cfg = llm._provider_config("deepseek")
         self.assertEqual(cfg["base_url"], "https://api.deepseek.com/v1")
         self.assertIsNone(cfg["api_key"])
         self.assertEqual(cfg["model"], "deepseek-chat")
 
     def test_env_override(self):
-        with mock.patch.dict(os.environ, {"EIR_GLM_API_KEY": "k", "EIR_GLM_BASE_URL": "http://x"}):
+        with mock.patch.dict(os.environ, _env_without_eir(EIR_GLM_API_KEY="k", EIR_GLM_BASE_URL="http://x"), clear=True):
             cfg = llm._provider_config("glm")
             self.assertEqual(cfg["api_key"], "k")
             self.assertEqual(cfg["base_url"], "http://x")
 
     def test_generic_requires_env(self):
-        cfg = llm._provider_config("generic")
+        with mock.patch.dict(os.environ, _env_without_eir(), clear=True):
+            cfg = llm._provider_config("generic")
         self.assertIsNone(cfg["base_url"])
         self.assertIsNone(cfg["api_key"])
         self.assertIsNone(cfg["model"])
@@ -84,6 +93,81 @@ class ExtractJsonTest(unittest.TestCase):
     def test_malformed_raises(self):
         with self.assertRaises(RuntimeError):
             llm._extract_json("{bad}")
+
+
+class PostOpenaiTest(unittest.TestCase):
+    def test_sends_max_tokens_for_reasoning_models(self):
+        captured: dict = {}
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode("utf-8")
+
+        def fake_urlopen(req, timeout=None):
+            captured["payload"] = json.loads(req.data.decode("utf-8"))
+            return _Resp()
+
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            out = llm._post_openai("http://x/v1", "k", "m", "s", "u")
+        self.assertEqual(out, "ok")
+        self.assertEqual(captured["payload"].get("max_tokens"), llm._DEFAULT_MAX_TOKENS)
+
+    def test_max_tokens_env_override(self):
+        captured: dict = {}
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode("utf-8")
+
+        def fake_urlopen(req, timeout=None):
+            captured["payload"] = json.loads(req.data.decode("utf-8"))
+            return _Resp()
+
+        with mock.patch.dict(os.environ, {"EIR_LLM_MAX_TOKENS": "8192"}):
+            with mock.patch("urllib.request.urlopen", fake_urlopen):
+                llm._post_openai("http://x/v1", "k", "m", "s", "u")
+        self.assertEqual(captured["payload"].get("max_tokens"), 8192)
+
+    def test_retries_with_doubled_budget_on_length(self):
+        calls: list = []
+
+        class _Resp:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps(self._payload).encode("utf-8")
+
+        def fake_urlopen(req, timeout=None):
+            payload = json.loads(req.data.decode("utf-8"))
+            calls.append(payload.get("max_tokens"))
+            if len(calls) == 1:
+                return _Resp({"choices": [{"message": {"content": ""}, "finish_reason": "length"}]})
+            return _Resp({"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]})
+
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            out = llm._post_openai("http://x/v1", "k", "m", "s", "u")
+        self.assertEqual(out, "ok")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1], calls[0] * 2)
 
 
 class BuildPromptTest(unittest.TestCase):
@@ -187,9 +271,8 @@ class MainTest(unittest.TestCase):
             "--changeset-id", "CS-T",
             "--out", str(out),
         ]
-        env = dict(os.environ)
-        env.update(extra_env or {})
-        with mock.patch.dict(os.environ, env, clear=False):
+        env = _env_without_eir(**(extra_env or {}))
+        with mock.patch.dict(os.environ, env, clear=True):
             code = llm.main(argv)
         return code, out
 

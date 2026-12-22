@@ -62,6 +62,13 @@ SCHEMA = "changeset/v1"
 # validator's error back each time. Kept small to bound latency/cost per round.
 _MAX_SCHEMA_RETRIES = 3
 
+# Output-token budget for OpenAI-compatible chat completions. Reasoning models (e.g.
+# deepseek-v4-pro / glm-5.3-flash) spend part of this budget on hidden ``reasoning_content``
+# (measured: ~1.6k reasoning + ~1k content for the T1 prompt); the default leaves headroom
+# and ``_post_openai`` retries once at 2x if ``finish_reason == "length"``.
+# Override with ``EIR_LLM_MAX_TOKENS``.
+_DEFAULT_MAX_TOKENS = 8192
+
 # OpenAI-compatible defaults per provider id.
 _DEFAULT_BASE_URL = {
     "deepseek": "https://api.deepseek.com/v1",
@@ -223,11 +230,20 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
 
 
 def _post_openai(base_url: str, api_key: str, model: str, system: str, user: str) -> str:
-    """Minimal OpenAI-compatible chat call using only the stdlib (no third-party deps)."""
+    """Minimal OpenAI-compatible chat call using only the stdlib (no third-party deps).
+
+    Reasoning models (DeepSeek v4 pro / glm-5.3-flash) spend tokens on hidden
+    ``reasoning_content``; when the output budget is exhausted (``finish_reason == "length"``)
+    the visible ``content`` is empty or truncated, so we retry once with a doubled budget.
+    """
     import urllib.error
     import urllib.request
 
     url = base_url.rstrip("/") + "/chat/completions"
+    try:
+        max_tokens = int(os.environ.get("EIR_LLM_MAX_TOKENS") or _DEFAULT_MAX_TOKENS)
+    except ValueError:
+        max_tokens = _DEFAULT_MAX_TOKENS
     payload = {
         "model": model,
         "messages": [
@@ -236,32 +252,46 @@ def _post_openai(base_url: str, api_key: str, model: str, system: str, user: str
         ],
         "temperature": 0.2,
         "stream": False,
+        "max_tokens": max_tokens,
     }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            body = resp.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", "replace")[:500]
-        raise RuntimeError(f"HTTP {exc.code} from {url}: {detail}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"network error calling {url}: {exc.reason}") from exc
-    try:
-        data = json.loads(body)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(f"non-JSON response from {url}") from exc
-    try:
-        return data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise RuntimeError(f"unexpected response shape from {url}: {data!r}") from exc
+    for attempt in range(2):
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                body = resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:500]
+            raise RuntimeError(f"HTTP {exc.code} from {url}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"network error calling {url}: {exc.reason}") from exc
+        try:
+            data = json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"non-JSON response from {url}") from exc
+        try:
+            choice = data["choices"][0]
+            content = choice["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError(f"unexpected response shape from {url}: {data!r}") from exc
+        if choice.get("finish_reason") == "length" and attempt == 0:
+            # Reasoning ate the output budget (content empty/truncated): retry once, double it.
+            payload["max_tokens"] = int(payload["max_tokens"]) * 2
+            continue
+        if not content:
+            raise RuntimeError(
+                f"empty content from {url} (finish_reason={choice.get('finish_reason')!r}, "
+                f"max_tokens={payload['max_tokens']}); raise EIR_LLM_MAX_TOKENS"
+            )
+        return content
+    raise RuntimeError(f"empty content from {url} after retry (max_tokens={payload['max_tokens']})")
 
 
 def _post_anthropic(base_url: str, api_key: str, model: str, system: str, user: str) -> str:

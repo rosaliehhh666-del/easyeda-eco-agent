@@ -1351,9 +1351,13 @@ def _check_m2(ctx: Ctx) -> dict[str, Any]:
     missing: list[str] = []
     cells = rep.get("cells") or []
     for cell in cells:
-        base = out_dir / "logs" / str(cell.get("case")) / str(cell.get("provider"))
-        log_file = base.with_suffix(".log")
-        json_file = base.with_suffix(".json")
+        # Do NOT use Path.with_suffix here: provider ids may contain dots (e.g.
+        # "glm-5.3-flash"), where with_suffix replaces ".3-flash" -> looks for "glm-5.log"
+        # instead of the actual "glm-5.3-flash.log" written by the matrix runner.
+        log_dir = out_dir / "logs" / str(cell.get("case"))
+        name = str(cell.get("provider"))
+        log_file = log_dir / f"{name}.log"
+        json_file = log_dir / f"{name}.json"
         if not log_file.is_file() or log_file.stat().st_size == 0:
             missing.append(f"{cell.get('case')}/{cell.get('provider')}: log")
         if not json_file.is_file():

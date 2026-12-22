@@ -256,6 +256,39 @@ class MatrixChecksTest(unittest.TestCase):
             self.assertEqual(res["state"], "FAIL")
             self.assertTrue(any("log" in item for item in res["evidence"]["missing"]))
 
+    def test_m2_handles_dotted_provider_ids(self):
+        # Provider ids may contain dots (e.g. "glm-5.3-flash"): Path.with_suffix() would
+        # treat ".3-flash" as the suffix and look for "glm-5.log" instead of the real file.
+        with tempfile.TemporaryDirectory() as tmp_name:
+            out_dir = Path(tmp_name)
+            logs = out_dir / "logs" / "T1-indicator"
+            logs.mkdir(parents=True)
+            (logs / "glm-5.3-flash.log").write_text("log content", encoding="utf-8")
+            payload = {
+                "providerName": "Zhipu GLM-5.3 Flash",
+                "providerVersion": "glm-5.3-flash@2026-12",
+                "durationMs": 10,
+                "exitCode": 0,
+                "providerCalls": [],
+            }
+            (logs / "glm-5.3-flash.json").write_text(json.dumps(payload), encoding="utf-8")
+            report = self._report(
+                cells=[
+                    {
+                        "case": "T1-indicator",
+                        "provider": "glm-5.3-flash",
+                        "providerName": "Zhipu GLM-5.3 Flash",
+                        "providerVersion": "glm-5.3-flash@2026-12",
+                        "state": "PASSED",
+                        "passed": True,
+                        "rounds": 1,
+                    }
+                ]
+            )
+            done = {"state": "DONE", "report": report, "outDir": str(out_dir)}
+            res = selftest._check_m2(FakeCtx(done))
+            self.assertEqual(res["state"], "PASS", res)
+
     def test_m3_requires_commit_and_case_set(self):
         done = {"state": "DONE", "report": self._report(), "outDir": "/tmp/x"}
         res = selftest._check_m3(FakeCtx(done))
