@@ -92,16 +92,58 @@ def build_import_js(source_epro2: Path, out_parent: Path) -> str:
     ])
 
 
-def invoke_lceda_import(exe: Path, js_code: str, session_id: str | None) -> tuple[int, str, str]:
-    """Run the official import snippet through `lceda-pro invoke`."""
+def _parse_cli_json(stdout: str) -> dict | None:
+    """Return the last JSON object line from a CLI stdout stream."""
+    for line in reversed([ln.strip() for ln in (stdout or "").splitlines() if ln.strip()]):
+        if line.startswith("{"):
+            try:
+                value = json.loads(line)
+                if isinstance(value, dict):
+                    return value
+            except json.JSONDecodeError:
+                continue
+    return None
+
+
+def _open_bare_session(exe: Path) -> str:
+    proc = subprocess.run(
+        [str(exe), "open", "--headless", "true"],
+        text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=150,
+    )
+    envelope = _parse_cli_json(proc.stdout)
+    session_id = ((envelope or {}).get("value") or {}).get("sessionId") if envelope else None
+    if proc.returncode != 0 or not envelope or not envelope.get("ok") or not session_id:
+        raise RuntimeError(
+            f"cannot open headless session (exit={proc.returncode}): {(proc.stderr or proc.stdout or '')[:300]}"
+        )
+    return str(session_id)
+
+
+def _close_session(exe: Path, session_id: str) -> None:
+    try:
+        subprocess.run(
+            [str(exe), "session", "close", "--session", session_id, "--destroy", "true"],
+            text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=40,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def invoke_lceda_import(exe: Path, js_code: str, session_id: str) -> tuple[int, str, str]:
+    """Run the official import snippet through `lceda-pro invoke --code-file`."""
     with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=False) as tf:
-        tf.write(js_code)
+        tf.write("'use strict';\n" + js_code + "\n")
         js_path = Path(tf.name)
     try:
-        cmd = [str(exe), "invoke", "--file", str(js_path)]
-        if session_id:
-            cmd.extend(["--session", session_id])
-        proc = subprocess.run(cmd, text=True, encoding="utf-8", errors="replace", capture_output=True)
+        cmd = [
+            str(exe), "invoke",
+            "--session", session_id,
+            "--code-file", str(js_path),
+            "--timeout", "120000",
+        ]
+        proc = subprocess.run(
+            cmd, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=180,
+        )
         return proc.returncode, proc.stdout, proc.stderr
     finally:
         js_path.unlink(missing_ok=True)
@@ -163,11 +205,33 @@ def main() -> int:
             return 3
         out_parent.mkdir(parents=True, exist_ok=True)
         js_code = build_import_js(src, out_parent)
-        rc, out, err = invoke_lceda_import(exe, js_code, args.session)
-        import_result = {"exitCode": rc, "stdout": out.strip()[:2000], "stderr": err.strip()[:2000]}
-        if rc != 0:
-            print(f"ERROR: lceda-pro import failed (exit={rc}): {err or out}", file=sys.stderr)
-            return rc
+        session_id = args.session
+        own_session = False
+        if not session_id:
+            try:
+                session_id = _open_bare_session(exe)
+                own_session = True
+            except Exception as exc:  # noqa: BLE001
+                print(f"ERROR: {exc}", file=sys.stderr)
+                return 3
+        try:
+            rc, out, err = invoke_lceda_import(exe, js_code, session_id)
+        finally:
+            if own_session:
+                _close_session(exe, session_id)
+        envelope = _parse_cli_json(out)
+        ok = bool(envelope and envelope.get("ok"))
+        import_result = {
+            "exitCode": rc,
+            "ok": ok,
+            "value": (envelope or {}).get("value"),
+            "stdout": out.strip()[:2000],
+            "stderr": err.strip()[:2000],
+        }
+        if rc != 0 or not ok:
+            detail = json.dumps((envelope or {}).get("error"), ensure_ascii=False) if envelope else (err or out)[:400]
+            print(f"ERROR: lceda-pro import failed (exit={rc}, ok={ok}): {detail}", file=sys.stderr)
+            return rc if rc != 0 else 1
 
     validation = validate_eprj3_dir(converted_dir)
     manifest = {

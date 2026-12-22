@@ -31,6 +31,10 @@ CASE_FILES = [
     "expected_changes.yaml",
     "spec-candidate-a.json",
     "expected_changes_a.yaml",
+    "run.py",
+    "verify_negative.py",
+    "verify_rollback.py",
+    "freeze_baseline.py",
 ]
 
 

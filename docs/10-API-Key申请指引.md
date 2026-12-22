@@ -128,7 +128,7 @@ export EIR_GLM_API_KEY="你的智谱GLM密钥"
 ### 3.3 跑矩阵
 
 ```bash
-EIR_LCEDA_PRO_EXE="D:/dpj/PCB/lceda-pro/lceda-pro.exe" \
+EIR_LCEDA_PRO_EXE="<LCEDA_PRO_EXE>" \
 uv run eir matrix \
   --cases cases/ \
   --providers providers.yaml \
@@ -145,7 +145,7 @@ uv run eir matrix \
 
 ```bash
 # 全量自检（会重跑矩阵单元格，真实调用模型）
-EIR_LCEDA_PRO_EXE="D:/dpj/PCB/lceda-pro/lceda-pro.exe" \
+EIR_LCEDA_PRO_EXE="<LCEDA_PRO_EXE>" \
 uv run eir selftest --all --project cases/_baseline/board \
   --providers providers.yaml --min-providers 2
 ```

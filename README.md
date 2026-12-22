@@ -9,7 +9,7 @@
 | 验收项 | 结果 | 证据 |
 |---|---|---|
 | 单元测试 | **302 passed** | `uv run python -m unittest discover -s tests` |
-| 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、**真实板 AD131M04**（50 器件，SPI 串阻 R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4` 封装受保护，tx `COMMITTED` / verify 6/6 PASS）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…29、API-33；一键 `bash cases/run-all.sh` |
+| 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、**真实板 AD131M04**（50 器件，SPI 串阻 R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护（8/8），tx `COMMITTED` / verify 6/6 PASS）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…29、API-33；一键 `bash cases/run-all.sh` |
 | **多模型矩阵（M1 底线 ≥2 家）** | **2/2 家全部案例 PASS：`deepseek-v4-pro@2026-12`（DeepSeek 官方）+ `glm-5.3-flash@2026-12`（智谱官方）**，`providersPassedAllCases` 含两家、`baselineMet=true`；T1 判据按提交事务的**实际工程差异**（BOM `+2/-0`）判定需求被真正满足——no-op changeset 无法通过 | 逐格日志（命令/版本/耗时/退出码）+ `docs/07` API-30/31 |
 | 事务安全 | 回滚逐字节一致、回滚失败独立终态（exit 4）、三证（读回/哈希/独立网表）齐备、降级零静默 | API-18/20/24 |
 | 模型接入方式 | `eir-llm-provider` 命令适配器（`deepseek`/`glm`/`openai`/`anthropic`/`siliconflow`/`generic` 可插拔），凭据仅环境变量注入；模型只产出变更单，**引擎是唯一裁判** | API-27/28 |
@@ -267,7 +267,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 ```
 easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/easyeda-eco-agent）
 ├── README.md · SKILL.md · pyproject.toml
-├── docs/                          # 00–14 设计、API 核实、验收汇总与演示视频脚本
+├── docs/                          # 00–15 设计、API 核实、验收汇总、视频脚本与桥接说明
 ├── src/eir/                       # CLI 与引擎（snapshot/plan/apply/verify/loop/matrix/selftest/llm_provider 等）
 ├── cases/                         # 可运行夹具（随仓库提交）
 │   ├── _baseline/                 # board/（.eprj3 文件夹工程）+ blocks.yaml + tests.yaml
@@ -300,6 +300,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/12-M1解锁方案.md](docs/12-M1解锁方案.md) | M1 解锁执行方案（含判定细节与 no-op 教训） |
 | [docs/13-验收汇总.md](docs/13-验收汇总.md) | 验收判据 → 命令 → 证据的逐项映射 + 量化指标 |
 | [docs/14-演示视频分镜脚本.md](docs/14-演示视频分镜脚本.md) | 3 分钟演示视频分镜（镜头/命令/预期画面/录制注意） |
+| [docs/15-本地桥接说明.md](docs/15-本地桥接说明.md) | `.epro2 → 本地 .eprj3` 单向转换桥接（源哈希校验、官方导入接口、结构校验、转换清单） |
 
 ## 开发状态
 
@@ -337,7 +338,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] 可选 T3 供电换型脚本（加分项，不计入完赛；已实跑 PASS，见上）
 - [x] 多模型矩阵真实模型单元格（M1 达成，12/22）：`deepseek-v4-pro` + `glm-5.3-flash` 2/2 全部 T1 PASS、`baselineMet=true`（`docs/07` API-30/31；判据 `bomDelta` 防 no-op，request 改「再增加一路」）
 - [x] 全量验收自检 36/36 全绿（12/22，API-32）：`selftest --all` PASS 36 / FAIL 0 / SKIP 0，exit 0；判据→命令→证据逐项映射见 `docs/13-验收汇总.md`
-- [x] 真实项目改版（AD131M04，12/22，API-33）：`cases/real-ad131m04/`（50 器件 / 136 引脚 / 35 网络，R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4` 封装受保护；加固后 5 块 11 断言 + 5 回归 + 4 项故障注入负向测试 4/4 捕获），实跑 `tx=COMMITTED`、`verify=PASS`（intent 11/11、regression 5/5、trace 3/3、`degraded=[]`），详见 `docs/13` §8
+- [x] 真实项目改版（AD131M04，12/22，API-33）：`cases/real-ad131m04/`（50 器件 / 136 引脚 / 35 网络，R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护 8/8；加固后 5 块 11 断言 + 5 回归 + 4 项故障注入负向测试 4/4 捕获 + 白名单强制校验 + 回滚与桥接实测），实跑 `tx=COMMITTED`、`verify=PASS`（intent 11/11、regression 5/5、protected 8/8、trace 3/3、`degraded=[]`），详见 `docs/13` §8
 - [ ] 演示视频（M4）
 - [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）
 

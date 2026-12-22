@@ -190,6 +190,40 @@ def check_expected_outcome(
         if path in mutated_actual or path not in unchanged_actual:
             errors.append(f"unchanged_file violated: {path}")
 
+    # expected_deltas: no unexpected component/net additions or removals.
+    for added in obj_comps.get("added") or []:
+        errors.append(f"unexpected added component: {added}")
+    for removed in obj_comps.get("removed") or []:
+        errors.append(f"unexpected removed component: {removed}")
+    for added in obj_nets.get("added") or []:
+        errors.append(f"unexpected added net: {added}")
+    for removed in obj_nets.get("removed") or []:
+        errors.append(f"unexpected removed net: {removed}")
+
+    # protected_objects must be enforced by the changeset and unchanged after apply.
+    wanted_protected = expected.get("protected_objects") or []
+    if wanted_protected:
+        sec = (report.get("sections") or {}).get("protected") or {}
+        if sec.get("state") != "PASS":
+            errors.append(f"protected section state: expected PASS, got {sec.get('state')!r}")
+        enforced: set[str] = set()
+        for res in sec.get("results") or []:
+            if not isinstance(res, dict):
+                continue
+            obj = res.get("object") if isinstance(res.get("object"), dict) else {}
+            ref = str(obj.get("ref") or "")
+            if ref:
+                enforced.add(ref)
+            if res.get("state") != "PASS":
+                errors.append(f"protected object {ref or '?'} changed or unreported (state={res.get('state')!r})")
+        wanted = {str(o.get("ref")) for o in wanted_protected if isinstance(o, dict)}
+        missing = sorted(wanted - enforced)
+        if missing:
+            errors.append(f"protected_objects not declared in changeset: {missing}")
+        extra = sorted(enforced - wanted)
+        if extra:
+            errors.append(f"unexpected protected objects enforced: {extra}")
+
     return errors
 
 

@@ -397,7 +397,7 @@
 **① 生成**
 
 官方 `easyeda/easyeda-eprj3-skill` v2.2.13 的 `scripts/init.js`：
-`node scripts/init.js --dir D:/dpj/easyeda-eco-agent/cases/_baseline/board --name board` → 5 个文件（`board.eprj3`、`sch/Schematic1/P1.esch2`、`Schematic1.ecfg`、`Schematic1.evar`、`pcb/PCB1.epcb2`）。
+`node scripts/init.js --dir <REPO_ROOT>/cases/_baseline/board --name board` → 5 个文件（`board.eprj3`、`sch/Schematic1/P1.esch2`、`Schematic1.ecfg`、`Schematic1.evar`、`pcb/PCB1.epcb2`）。
 UUID：Board1 `c69f5b4abbdfd6d4`、Schematic1 `094c7949429c52df`、P1 `a21a8c5e6aa4d248`、PCB1 `94cfdfeaa814cb10`。
 
 **② 模板在 4.1.128 校验下的 6 error + 1 warning 与修复（只改模板缺陷，不动电路语义）**
@@ -1117,3 +1117,14 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - `expected_changes.yaml`：预期变更白名单（仅允许 R9–R14 `value` 33Ω→22Ω；BOM/网表/引脚/警告预期；PCB/面板文件不变；保护对象 J5/SMA1–4/U1/X1/L1）——已接入 `run.py` 自动前后置比对（支持 `--candidate a|b` 与离线 `--verify-only`）。
 - 候选 A 单器件烟雾（`.eir_tmp/real-ad131m04-a-out/`）：`CS-REAL-AD131M04-A1`（`R17: 10kΩ → 4.7kΩ`）→ `tx=COMMITTED`、`verify=PASS`、`degraded=[]`、`expected_changes=MATCH`；`intent 11/11`、`regression 5/5`、`global 4/4`、`protected/diff/trace PASS`；`bomDelta` `add=0/remove=0/replace=0`、`changed=[R17(value)]`；`raw` `sha256:907b8c3b…` → `sha256:aa2647dd…`，`semantic` `sha256:a8f2e47b…` → `sha256:421dcd6f…`，`intent` 未变（`sha256:af4c0a81…`）；仅改 `AD131M04.eprj3` 与 `sch/Schematic1/P1.esch2`。
 - 真实板回滚证据（`.eir_tmp/real-ad131m04-rollback.json`）：临时副本注入 `readback_mismatch`（首条 `R9` 写入后）→ exit 1，`E_READBACK_MISMATCH`，`terminal=rolled_back`、`rolledBack=true`、`filesRestored=6`、`matchesBackup=true`，`restoredRawHash == baseline.raw`（`sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a`）。
+
+**⑤ 最终一致性重跑（12/23 01:24–01:27，`f48d4f6` 之后）**
+
+- 问题核对：保护对象从 5 项扩为 8 项（`+U1/X1/L1`，与 `expected_changes*.yaml` 的 `protected_objects` 对齐）后，旧证据仍是 5/5；且 `run.py` 此前未强制核对 `protected_objects`。
+- 修复：`spec.json` / `spec-candidate-a.json` 保护对象均为 8 项；`run.py` 增加强制校验（`protected_objects` 必须全部被 changeset 声明且 `protected` 段 8/8 PASS，缺失/多余均报错；禁止意外增删器件/网络）；`scripts/cloud_bridge.py` 修复 invoke 参数为 `--session <id> --code-file <js>`（自动 `open --headless true` / `session close`）并实测；`baseline/manifest.json` 重新冻结（`caseFiles` 增列 `run.py`、`verify_negative.py`、`verify_rollback.py`、`freeze_baseline.py`）。
+- 最终实跑：
+  - 候选 B：`run.py --candidate b --out .eir_tmp/real-ad131m04-out-v3` → PASS（1m55s）；`intent 11/11`、`regression 5/5`、`global 4/4`、`protected 8/8`（`J5,SMA1–4,U1,X1,L1`；selected protected hash `sha256:31612d7b…` 前后相等）、`trace 3/3`；`raw` `907b8c3b…` → `c32b66d7…`，`semantic` → `afb9c419…`；`bomDelta 0/0/0 changed=6`；`expected_changes=MATCH`。
+  - 候选 A：`run.py --candidate a --out .eir_tmp/real-ad131m04-a-out-v2` → PASS（1m51s）；`intent 11/11`、`regression 5/5`、`global 4/4`、`protected 8/8`、`trace 3/3`；`raw` → `7692fb2e…`，`semantic` → `421dcd6f…`，`changed=[R17(value)]`；`expected_changes=MATCH`。
+  - 回滚：`verify_rollback.py --inject readback_mismatch` → PASS（45s）：exit 1 / `E_READBACK_MISMATCH` / `rolledBack=true` / `filesRestored=6` / `matchesBackup=true` / `restoredRawHash == baseline.raw 907b8c3b…`。
+  - 桥接：`cloud_bridge.py --source <LOCAL_PCB_DIR>/AD131M04.epro2 --out-dir .eir_tmp/bridge-test` → `BRIDGE PASS`（6 文件，`cloudWriteBack=false`）；`--validate-only --project-dir .eir_tmp/real-boards/AD131M04` → PASS。
+  - 单测：**302 passed, 10 subtests passed**。

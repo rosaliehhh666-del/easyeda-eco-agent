@@ -12,7 +12,10 @@
     { "kind": "footprint", "ref": "SMA1" },
     { "kind": "footprint", "ref": "SMA2" },
     { "kind": "footprint", "ref": "SMA3" },
-    { "kind": "footprint", "ref": "SMA4" }
+    { "kind": "footprint", "ref": "SMA4" },
+    { "kind": "footprint", "ref": "U1" },
+    { "kind": "footprint", "ref": "X1" },
+    { "kind": "footprint", "ref": "L1" }
   ],
   "blockUpdates": [],
   "postconditions": [

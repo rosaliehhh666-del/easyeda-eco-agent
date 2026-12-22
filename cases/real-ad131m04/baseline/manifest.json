@@ -1,7 +1,7 @@
 {
   "schema": "baseline-manifest/v1",
   "case": "real-ad131m04",
-  "frozenAt": "2026-12-22T14:01:44+00:00",
+  "frozenAt": "2026-12-22T17:27:56+00:00",
   "eirVersion": "0.4.0",
   "clientVersion": "4.1.128",
   "boardCommittedToGit": false,
@@ -59,7 +59,7 @@
     "pins": 136,
     "nets": 35,
     "warnings": 0,
-    "capturedAt": "2026-12-22T09:49:11+00:00",
+    "capturedAt": "2026-12-22T17:22:30+00:00",
     "files": [
       {
         "path": "AD131M04.eprj3",
@@ -99,7 +99,11 @@
     "tests.yaml": "sha256:c5cd2b8e9b75565760420e371eff00b51b86a39779bc3348f2e9eac6ef4fc6d7",
     "spec.json": "sha256:648ba3387a750d8f9caea4a7e7c040ec61b4f7e28a4655d9d08f977082f8f294",
     "expected_changes.yaml": "sha256:a3ecf089446fce54c5bd987ac28c3d015a8612dc1d3dec036857ff1ce6985b13",
-    "spec-candidate-a.json": "sha256:641e1cfd658f63faf49ed30b316fa54da62eab9e2b75d9fc5e4a49e304a6a3d9",
-    "expected_changes_a.yaml": "sha256:0caa28c0534bc75af4b5a321b187cbd2e79e2415ea5925d9f039dc6f25bd6971"
+    "spec-candidate-a.json": "sha256:39659577d53cdaac72e7459234d2a98d3d3cae51716909df11886eca29f31dcb",
+    "expected_changes_a.yaml": "sha256:0caa28c0534bc75af4b5a321b187cbd2e79e2415ea5925d9f039dc6f25bd6971",
+    "run.py": "sha256:8eba37011e779d3fd21e75026d8cf36521866912eb4579632bacb31a8d772821",
+    "verify_negative.py": "sha256:0afe4724853767efe56b8d0cd8bae97b28e9a20639936d0ddcb100125ac99356",
+    "verify_rollback.py": "sha256:2d2e08e2383203264dcea1b1f542b566d2390ddaf547b91f03c389a6c2ad4fa6",
+    "freeze_baseline.py": "sha256:7d18975e7412f149e9a3a6e9dcf1d66d6fd3ab24ce166e45ad5dd836b18baf66"
   }
 }
