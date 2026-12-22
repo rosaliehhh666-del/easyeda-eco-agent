@@ -267,7 +267,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 ```
 easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/easyeda-eco-agent）
 ├── README.md · SKILL.md · pyproject.toml
-├── docs/                          # 00–13 设计、API 核实与验收汇总
+├── docs/                          # 00–14 设计、API 核实、验收汇总与演示视频脚本
 ├── src/eir/                       # CLI 与引擎（snapshot/plan/apply/verify/loop/matrix/selftest/llm_provider 等）
 ├── cases/                         # 可运行夹具（随仓库提交）
 │   ├── _baseline/                 # board/（.eprj3 文件夹工程）+ blocks.yaml + tests.yaml
@@ -299,6 +299,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/11-交接文档.md](docs/11-交接文档.md) | M4 交接：真实模型链路、剩余工作、已知坑 |
 | [docs/12-M1解锁方案.md](docs/12-M1解锁方案.md) | M1 解锁执行方案（含判定细节与 no-op 教训） |
 | [docs/13-验收汇总.md](docs/13-验收汇总.md) | 验收判据 → 命令 → 证据的逐项映射 + 量化指标 |
+| [docs/14-演示视频分镜脚本.md](docs/14-演示视频分镜脚本.md) | 3 分钟演示视频分镜（镜头/命令/预期画面/录制注意） |
 
 ## 开发状态
 
