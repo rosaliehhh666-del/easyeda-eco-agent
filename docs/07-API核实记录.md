@@ -1075,3 +1075,36 @@ M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志�
 - 全程 10+ 个 lceda-pro 会话由 selftest 管理（P 组探针、G 组案例、M 组矩阵逐格），未遗留僵尸进程。
 
 **④ 结论**：docs/02 验收表的 P1–P4 / G1–G22 / E1–E7 / M1–M3 共 36 项在**同一 commit（cf864fc）+ 两家真实模型（DeepSeek V4 Pro + 智谱 GLM-5.3-Flash）**下全部 PASS——完赛标准全项达成。证据索引见 `docs/13-验收汇总.md`。
+
+---
+
+## API-33 · 真实板 AD131M04 增量改版实跑（2026-12-22）
+
+**① 工程与案例**
+
+- 工程来源：`D:/dpj/PCB/AD131M04.epro2`（ADS131M04 四通道 24 位 ΔΣ ADC 采集模块，376 KB）→ 客户端官方接口转换为本地文件夹工程 `.eir_tmp/real-boards/AD131M04/`（50 器件 / 136 引脚 / 35 网络，含 `pcb/PCB1.epcb2` 与 `panel/Panel1.epan2`）。工程本身暂不入库。
+- 案例：`cases/real-ad131m04/`（`blocks.yaml` 4 块 9 断言 + `tests.yaml` 3 回归套件 + `spec.json` + `run.py`）。
+- 需求（候选 B）：SPI 串阻 `R9–R14` 由 `33Ω` 批量改为 `22Ω`，保护连接器 `J5` 及 `SMA1–SMA4` 封装。
+
+**② 实跑结果**
+
+``cmd
+set EIR_LCEDA_PRO_EXE=D:\dpj\PCB\lceda-pro\lceda-pro.exe
+.venv\Scripts\python.exe cases\real-ad131m04\run.py --out .eir_tmp\real-ad131m04-out
+``
+
+输出：`REAL real-ad131m04      PASS  comps=50 edited=R9,R10,R11,R12,R13,R14 protected=J5,SMA1,SMA2,SMA3,SMA4 tx=COMMITTED verify=PASS`
+
+**③ 证据摘要（`.eir_tmp/real-ad131m04-out/`）**
+
+- `changesetId`：`CS-REAL-AD131M04-R1`（6 × `set_property`）
+- `tx`：`COMMITTED`，`degraded=[]`
+- `verify`：`PASS`（六段全绿：`intent` 9/9、`regression` 3/3、`global`、`protected`、`diff`、`trace` 3/3）
+- 四哈希：
+  - `raw`：`sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a` → `sha256:1ae5791b848319305c5a24646e52015410bfd4c2cecac65a0565368fbf8ee0db`
+  - `semantic`：`sha256:a8f2e47b0444a07902c49f613171722ca45622bba37720eddcc7266a669a6bbc` → `sha256:afb9c41947d9a84566e1329b5acaf5afe55c6b0506d30ab8ab6a6bcbfb2da07e`
+  - `intent`：`sha256:731bab2659f159b334fa72f8da64e10d177ae6a8d0fc70ee0b5be454d5d99cab`（不变）
+  - `protected`：`sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945`（不变）
+- 文件差异：仅变更 `AD131M04.eprj3` 与 `sch/Schematic1/P1.esch2`；`pcb/PCB1.epcb2`、`panel/Panel1.epan2`、`eprj3-intro.md`、`sch/Schematic1/Schematic1.ecfg` 未变更。
+- 对象差异：`bom_delta` `add=0/remove=0/replace=0`，`changed=6`（仅 `R9–R14` 的 `value` 字段）。
+- 三证：`readback` 6/6 PASS（`mismatchedProperties=[]`、`unverifiableProperties=[]`）；`hashes` PASS（`directoryRawMatchesSnapshot=true`）；`netlist` PASS（`sch_Netlist.getNetlist('JLCEDA')`，35 网络 / 136 端点前后一致，`pinConsistency=true`）。

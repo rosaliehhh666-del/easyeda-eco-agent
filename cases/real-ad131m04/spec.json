@@ -1,0 +1,68 @@
+{
+  "operations": [
+    {
+      "seq": 1,
+      "op": "set_property",
+      "ref": "R9",
+      "properties": { "Value": "22Ω" }
+    },
+    {
+      "seq": 2,
+      "op": "set_property",
+      "ref": "R10",
+      "properties": { "Value": "22Ω" }
+    },
+    {
+      "seq": 3,
+      "op": "set_property",
+      "ref": "R11",
+      "properties": { "Value": "22Ω" }
+    },
+    {
+      "seq": 4,
+      "op": "set_property",
+      "ref": "R12",
+      "properties": { "Value": "22Ω" }
+    },
+    {
+      "seq": 5,
+      "op": "set_property",
+      "ref": "R13",
+      "properties": { "Value": "22Ω" }
+    },
+    {
+      "seq": 6,
+      "op": "set_property",
+      "ref": "R14",
+      "properties": { "Value": "22Ω" }
+    }
+  ],
+  "protectedObjects": [
+    { "kind": "footprint", "ref": "J5" },
+    { "kind": "footprint", "ref": "SMA1" },
+    { "kind": "footprint", "ref": "SMA2" },
+    { "kind": "footprint", "ref": "SMA3" },
+    { "kind": "footprint", "ref": "SMA4" }
+  ],
+  "blockUpdates": [],
+  "postconditions": [
+    {
+      "type": "bom_delta",
+      "expect": { "add": 0, "remove": 0, "replace": 0 }
+    },
+    { "type": "intent_pass" },
+    { "type": "regression_pass" },
+    { "type": "protected_unchanged" },
+    {
+      "type": "diff_allowlist",
+      "allow": [
+        { "ref": "R9" },
+        { "ref": "R10" },
+        { "ref": "R11" },
+        { "ref": "R12" },
+        { "ref": "R13" },
+        { "ref": "R14" }
+      ]
+    }
+  ]
+}

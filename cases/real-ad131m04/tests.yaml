@@ -1,0 +1,47 @@
+# AD131M04 回归套件（regression/v1）
+# 验证 SPI 串阻 R9–R14 阻值批量改版（33Ω -> 22Ω）后，ADC 核心、4 路模拟前端、SPI 拓扑与电源域完好无损。
+version: 1
+suite: real-ad131m04
+
+tests:
+  - id: RG-ADC
+    description: "U1（ADS131M04）模拟/数字供电、地线与 8.192MHz 时钟引脚连接完整且电源与地未短接"
+    require_components: [U1, C13, X1, R15, R16, C7]
+    assert:
+      all:
+        - { type: pin_connected, pin: "U1.1",  net: "3.3V_A" }
+        - { type: pin_connected, pin: "U1.20", net: "3.3V_D" }
+        - { type: pin_connected, pin: "U1.2",  net: "GND" }
+        - { type: pin_connected, pin: "U1.19", net: "GND" }
+        - { type: pin_connected, pin: "U1.17", net: "clk" }
+        - { type: path_matches, from: { net: "3.3V_D" }, to: { net: "3.3V_A" }, through: [{ ref: L1 }] }
+        - { type: nets_not_equivalent, a: { net: "3.3V_A" }, b: { net: "GND" } }
+        - { type: nets_not_equivalent, a: { net: "3.3V_D" }, b: { net: "GND" } }
+
+  - id: RG-ANALOG
+    description: "4 路差分模拟输入经 49.9Ω + 10nF RC 滤波器接入 U1，SMA1–4 外壳接地"
+    require_components: [SMA1, SMA2, SMA3, SMA4, R1, R2, R3, R4, R5, R6, R7, R8, C1, C2, C3, C4]
+    assert:
+      all:
+        - { type: path_matches, from: { net: "AIN1+" }, to: { net: "AIN1-" }, through: [{ ref: R3 }, { ref: C2 }, { ref: R4 }] }
+        - { type: path_matches, from: { net: "AIN2+" }, to: { net: "AIN2-" }, through: [{ ref: R5 }, { ref: C3 }, { ref: R6 }] }
+        - { type: path_matches, from: { net: "AIN3+" }, to: { net: "AIN3-" }, through: [{ ref: R7 }, { ref: C4 }, { ref: R8 }] }
+        - { type: path_matches, from: { net: "AIN4+" }, to: { net: "AIN4-" }, through: [{ ref: R1 }, { ref: C1 }, { ref: R2 }] }
+        - { type: pin_connected, pin: "SMA1.5", net: "AIN1+" }
+        - { type: pin_connected, pin: "SMA2.5", net: "AIN2+" }
+        - { type: pin_connected, pin: "SMA3.5", net: "AIN3+" }
+        - { type: pin_connected, pin: "SMA4.5", net: "AIN4+" }
+
+  - id: RG-SPI
+    description: "J5 的 6 路 SPI 信号脚分别经串阻 R9–R14 到达 U1 对应引脚，供电与上拉保留"
+    require_components: [J5, R9, R10, R11, R12, R13, R14, R17, R18]
+    assert:
+      all:
+        - { type: pin_connected, pin: "J5.7", net: "3.3V_D" }
+        - { type: pin_connected, pin: "J5.8", net: "GND" }
+        - { type: path_matches, from: { pin: "J5.1" }, to: { pin: "U1.16" }, through: [{ ref: R9 }] }
+        - { type: path_matches, from: { pin: "J5.2" }, to: { pin: "U1.15" }, through: [{ ref: R10 }] }
+        - { type: path_matches, from: { pin: "J5.3" }, to: { pin: "U1.14" }, through: [{ ref: R11 }] }
+        - { type: path_matches, from: { pin: "J5.4" }, to: { pin: "U1.13" }, through: [{ ref: R12 }] }
+        - { type: path_matches, from: { pin: "J5.5" }, to: { pin: "U1.12" }, through: [{ ref: R13 }] }
+        - { type: path_matches, from: { pin: "J5.6" }, to: { pin: "U1.11" }, through: [{ ref: R14 }] }

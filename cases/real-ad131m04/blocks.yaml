@@ -1,0 +1,106 @@
+# AD131M04（ADS131M04 四通道 24 位 ΔΣ ADC 采集模块）意图声明（blocks/v1）
+# 来源：.eir_tmp/real-boards/AD131M04.snapshot.json（50 器件 / 136 引脚 / 35 网络）
+# 仅覆盖本改版需校验与回归的关键功能块；不影响其余未覆盖器件。
+version: 1
+
+blocks:
+  - id: ADC_CORE
+    intent: ads131m04_adc_core
+    members: [U1, C13]
+    ports:
+      - { id: AVDD, net: 3.3V_A, role: power_in }
+      - { id: DVDD, net: 3.3V_D, role: power_in }
+      - { id: GND,  net: GND,    role: ground }
+      - { id: CLK,  net: clk,    role: clock }
+    requires:
+      - id: power_supplies
+        assert:
+          all:
+            - { type: pin_connected, pin: "U1.1",  net: "3.3V_A" }
+            - { type: pin_connected, pin: "U1.20", net: "3.3V_D" }
+            - { type: pin_connected, pin: "U1.2",  net: "GND" }
+            - { type: pin_connected, pin: "U1.19", net: "GND" }
+            - { type: nets_not_equivalent, a: { port: AVDD }, b: { port: GND } }
+            - { type: nets_not_equivalent, a: { port: DVDD }, b: { port: GND } }
+      - id: clock_and_cap
+        assert:
+          all:
+            - { type: pin_connected, pin: "U1.17",  net: "clk" }
+            - { type: pin_connected, pin: "C13.2",  net: "GND" }
+
+  - id: ANALOG_IN
+    intent: four_channel_diff_rc_input
+    members: [SMA1, SMA2, SMA3, SMA4, U3, U4, U5, U6, R1, R2, R3, R4, R5, R6, R7, R8, C1, C2, C3, C4]
+    ports:
+      - { id: AIN1_P, net: "AIN1+", role: input }
+      - { id: AIN1_N, net: "AIN1-", role: input }
+      - { id: AIN2_P, net: "AIN2+", role: input }
+      - { id: AIN2_N, net: "AIN2-", role: input }
+      - { id: AIN3_P, net: "AIN3+", role: input }
+      - { id: AIN3_N, net: "AIN3-", role: input }
+      - { id: AIN4_P, net: "AIN4+", role: input }
+      - { id: AIN4_N, net: "AIN4-", role: input }
+    requires:
+      - id: rc_diff_ch1
+        assert:
+          type: path_matches
+          from: { port: AIN1_P }
+          to:   { port: AIN1_N }
+          through: [{ ref: R3 }, { ref: C2 }, { ref: R4 }]
+      - id: rc_diff_ch2
+        assert:
+          type: path_matches
+          from: { port: AIN2_P }
+          to:   { port: AIN2_N }
+          through: [{ ref: R5 }, { ref: C3 }, { ref: R6 }]
+      - id: rc_diff_ch3
+        assert:
+          type: path_matches
+          from: { port: AIN3_P }
+          to:   { port: AIN3_N }
+          through: [{ ref: R7 }, { ref: C4 }, { ref: R8 }]
+      - id: rc_diff_ch4
+        assert:
+          type: path_matches
+          from: { port: AIN4_P }
+          to:   { port: AIN4_N }
+          through: [{ ref: R1 }, { ref: C1 }, { ref: R2 }]
+
+  - id: DIGITAL_IF
+    intent: spi_header_with_series_damping
+    members: [J5, R9, R10, R11, R12, R13, R14, R17, R18]
+    ports:
+      - { id: DVDD, net: 3.3V_D, role: power_in }
+      - { id: GND,  net: GND,    role: ground }
+    requires:
+      - id: header_power
+        assert:
+          all:
+            - { type: pin_connected, pin: "J5.7", net: "3.3V_D" }
+            - { type: pin_connected, pin: "J5.8", net: "GND" }
+            - { type: pin_connected, pin: "R17.1", net: "3.3V_D" }
+            - { type: pin_connected, pin: "R18.1", net: "3.3V_D" }
+      - id: spi_series_links
+        assert:
+          all:
+            - { type: path_matches, from: { pin: "J5.1" }, to: { pin: "U1.16" }, through: [{ ref: R9 }] }
+            - { type: path_matches, from: { pin: "J5.2" }, to: { pin: "U1.15" }, through: [{ ref: R10 }] }
+            - { type: path_matches, from: { pin: "J5.3" }, to: { pin: "U1.14" }, through: [{ ref: R11 }] }
+            - { type: path_matches, from: { pin: "J5.4" }, to: { pin: "U1.13" }, through: [{ ref: R12 }] }
+            - { type: path_matches, from: { pin: "J5.5" }, to: { pin: "U1.12" }, through: [{ ref: R13 }] }
+            - { type: path_matches, from: { pin: "J5.6" }, to: { pin: "U1.11" }, through: [{ ref: R14 }] }
+
+  - id: POWER
+    intent: analog_digital_supply_decoupling
+    members: [L1, C5, C6, C8, C9, C10, C11, C12, C19, C20, J1, J2, J3, J4]
+    ports:
+      - { id: AVDD, net: 3.3V_A, role: power_out }
+      - { id: DVDD, net: 3.3V_D, role: power_in }
+      - { id: GND,  net: GND,    role: ground }
+    requires:
+      - id: bead_isolation
+        assert:
+          all:
+            - { type: path_matches, from: { port: DVDD }, to: { port: AVDD }, through: [{ ref: L1 }] }
+            - { type: nets_not_equivalent, a: { port: DVDD }, b: { port: AVDD } }
+            - { type: nets_not_equivalent, a: { port: AVDD }, b: { port: GND } }
