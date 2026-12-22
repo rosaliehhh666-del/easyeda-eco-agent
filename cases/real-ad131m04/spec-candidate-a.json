@@ -1,0 +1,33 @@
+{
+  "operations": [
+    {
+      "seq": 1,
+      "op": "set_property",
+      "ref": "R17",
+      "properties": { "Value": "4.7kΩ" }
+    }
+  ],
+  "protectedObjects": [
+    { "kind": "footprint", "ref": "J5" },
+    { "kind": "footprint", "ref": "SMA1" },
+    { "kind": "footprint", "ref": "SMA2" },
+    { "kind": "footprint", "ref": "SMA3" },
+    { "kind": "footprint", "ref": "SMA4" }
+  ],
+  "blockUpdates": [],
+  "postconditions": [
+    {
+      "type": "bom_delta",
+      "expect": { "add": 0, "remove": 0, "replace": 0 }
+    },
+    { "type": "intent_pass" },
+    { "type": "regression_pass" },
+    { "type": "protected_unchanged" },
+    {
+      "type": "diff_allowlist",
+      "allow": [
+        { "ref": "R17" }
+      ]
+    }
+  ]
+}

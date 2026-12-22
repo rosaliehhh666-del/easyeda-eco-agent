@@ -1082,14 +1082,14 @@ M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志�
 
 **① 工程与案例**
 
-- 工程来源：`D:/dpj/PCB/AD131M04.epro2`（ADS131M04 四通道 24 位 ΔΣ ADC 采集模块，376 KB）→ 客户端官方接口转换为本地文件夹工程 `.eir_tmp/real-boards/AD131M04/`（50 器件 / 136 引脚 / 35 网络，含 `pcb/PCB1.epcb2` 与 `panel/Panel1.epan2`）。工程本身暂不入库。
+- 工程来源：`<LOCAL_PCB_DIR>/AD131M04.epro2`（ADS131M04 四通道 24 位 ΔΣ ADC 采集模块，376 KB）→ 客户端官方接口转换为本地文件夹工程 `.eir_tmp/real-boards/AD131M04/`（50 器件 / 136 引脚 / 35 网络，含 `pcb/PCB1.epcb2` 与 `panel/Panel1.epan2`）。工程本身暂不入库。
 - 案例：`cases/real-ad131m04/`（加固后：`blocks.yaml` 5 块 11 断言（含 CLOCK、差分正/负独立路径+跨接电容+不短接）、`tests.yaml` 5 回归套件、`expected_changes.yaml` 变更白名单、`verify_negative.py` 4 项故障注入、`spec.json`、`run.py`）。
 - 需求（候选 B）：SPI 串阻 `R9–R14` 由 `33Ω` 批量改为 `22Ω`，保护连接器 `J5` 及 `SMA1–SMA4` 封装。
 
 **② 实跑结果（加固后重跑，`.eir_tmp/real-ad131m04-out-v2/`，2m14s）**
 
 ``cmd
-set EIR_LCEDA_PRO_EXE=D:\dpj\PCB\lceda-pro\lceda-pro.exe
+set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 .venv\Scripts\python.exe cases\real-ad131m04\run.py --out .eir_tmp\real-ad131m04-out-v2
 ``
 
@@ -1114,4 +1114,6 @@ set EIR_LCEDA_PRO_EXE=D:\dpj\PCB\lceda-pro\lceda-pro.exe
 - `blocks.yaml`：5 块 11 断言（新增 `CLOCK`：X1/R15/R16/C7；模拟输入按差分**正/负独立路径**断言，C1–C4 跨接在 U1 对应 +/- 引脚间，不假设正负端连通；`DIGITAL_IF` 逐路 `J5.x → R9–R14 → U1.xx` 与上拉/R17/R18）。`intent lint`：0 error / 0 warning。
 - `tests.yaml`：5 套件 `RG-ADC / RG-CLOCK / RG-ANALOG / RG-SPI / RG-CONNECTORS`，基线快照上 5/5 PASS。
 - `verify_negative.py`：向基线快照注入 4 个故障（断 `R15.1` 时钟、短接 `AIN1+/AIN1-`、断 `J5.1`、`SMA1.5` 接地）→ **4/4 全部被捕获**（`blocks=FAIL` 或对应回归测试 FAIL）。
-- `expected_changes.yaml`：预期变更白名单（仅允许 R9–R14 `value` 33Ω→22Ω；BOM/网表/引脚/警告预期；PCB/面板文件不变；保护对象 J5/SMA1–4/U1/X1/L1）——当前为**声明文件**，尚未接入 `run.py` 自动比对（待办）。
+- `expected_changes.yaml`：预期变更白名单（仅允许 R9–R14 `value` 33Ω→22Ω；BOM/网表/引脚/警告预期；PCB/面板文件不变；保护对象 J5/SMA1–4/U1/X1/L1）——已接入 `run.py` 自动前后置比对（支持 `--candidate a|b` 与离线 `--verify-only`）。
+- 候选 A 单器件烟雾（`.eir_tmp/real-ad131m04-a-out/`）：`CS-REAL-AD131M04-A1`（`R17: 10kΩ → 4.7kΩ`）→ `tx=COMMITTED`、`verify=PASS`、`degraded=[]`、`expected_changes=MATCH`；`intent 11/11`、`regression 5/5`、`global 4/4`、`protected/diff/trace PASS`；`bomDelta` `add=0/remove=0/replace=0`、`changed=[R17(value)]`；`raw` `sha256:907b8c3b…` → `sha256:aa2647dd…`，`semantic` `sha256:a8f2e47b…` → `sha256:421dcd6f…`，`intent` 未变（`sha256:af4c0a81…`）；仅改 `AD131M04.eprj3` 与 `sch/Schematic1/P1.esch2`。
+- 真实板回滚证据（`.eir_tmp/real-ad131m04-rollback.json`）：临时副本注入 `readback_mismatch`（首条 `R9` 写入后）→ exit 1，`E_READBACK_MISMATCH`，`terminal=rolled_back`、`rolledBack=true`、`filesRestored=6`、`matchesBackup=true`，`restoredRawHash == baseline.raw`（`sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a`）。

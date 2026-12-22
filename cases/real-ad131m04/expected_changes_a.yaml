@@ -1,0 +1,34 @@
+# 机器可读的预期变更白名单（Candidate A · 单器件烟雾对照）
+# R17 上拉电阻由 10kΩ 调整为 4.7kΩ，用于对照 Candidate B 的批量改版。
+version: 1
+case: real-ad131m04-candidate-a
+changeset_id: CS-REAL-AD131M04-A1
+description: "单器件烟雾改版：R17 上拉电阻由 10kΩ 调整为 4.7kΩ"
+
+allowed_changes:
+  - { ref: R17, field: value, from: "10kΩ", to: "4.7kΩ" }
+
+expected_deltas:
+  bom_added: 0
+  bom_removed: 0
+  bom_replaced: 0
+  components_changed: 1
+  nets_added: 0
+  nets_removed: 0
+  pin_count_delta: 0
+  warnings: 0
+
+unchanged_files:
+  - "pcb/PCB1.epcb2"
+  - "panel/Panel1.epan2"
+  - "sch/Schematic1/Schematic1.ecfg"
+
+protected_objects:
+  - { kind: footprint, ref: J5 }
+  - { kind: footprint, ref: SMA1 }
+  - { kind: footprint, ref: SMA2 }
+  - { kind: footprint, ref: SMA3 }
+  - { kind: footprint, ref: SMA4 }
+  - { kind: footprint, ref: U1 }
+  - { kind: footprint, ref: X1 }
+  - { kind: footprint, ref: L1 }

@@ -1,0 +1,105 @@
+{
+  "schema": "baseline-manifest/v1",
+  "case": "real-ad131m04",
+  "frozenAt": "2026-12-22T14:01:44+00:00",
+  "eirVersion": "0.4.0",
+  "clientVersion": "4.1.128",
+  "boardCommittedToGit": false,
+  "sourceEpro2": {
+    "logicalPath": "<LOCAL_PCB_DIR>/AD131M04.epro2",
+    "name": "AD131M04.epro2",
+    "size": 376744,
+    "sha256": "sha256:dc8c3892e6611cb3bbb9a4e897296020820877fa9b9c622bdeb36c3cbccca5a9"
+  },
+  "convertedProject": {
+    "logicalPath": ".eir_tmp/real-boards/AD131M04",
+    "manifestRawSha256": "sha256:506d8b820a82bc3794c8a8656f1f2ce1b4afc8643d74a57b8b37a01e881a00a2",
+    "fileCount": 6,
+    "files": [
+      {
+        "path": "AD131M04.eprj3",
+        "size": 2389,
+        "sha256": "sha256:d60be1a9aabf8eeadaf3eb8f29f27d84b90ffd4f42e69bcd65a2a8f6f0715b42"
+      },
+      {
+        "path": "eprj3-intro.md",
+        "size": 5831,
+        "sha256": "sha256:562c143f175d6d8f86f9566f28444a5154caa9d4c01ee4d57eea092910486c5f"
+      },
+      {
+        "path": "panel/Panel1.epan2",
+        "size": 294,
+        "sha256": "sha256:964d24de33d25e2c3286962836bcf9a572020fea44efce19af21d5f6f169b36b"
+      },
+      {
+        "path": "pcb/PCB1.epcb2",
+        "size": 804615,
+        "sha256": "sha256:81976448616b826b6e667e9242d4ed6d229e6b0ea602ae9aacf4d16ed290f7df"
+      },
+      {
+        "path": "sch/Schematic1/P1.esch2",
+        "size": 924284,
+        "sha256": "sha256:c8c0992f82d0c5cfc48a251023304022ba98df13305e23fc3090debee00a09c4"
+      },
+      {
+        "path": "sch/Schematic1/Schematic1.ecfg",
+        "size": 897,
+        "sha256": "sha256:207886da0494201d1f39af6a7f345fbeb443c80d3bef7edfce2eb3662381bb95"
+      }
+    ]
+  },
+  "snapshot": {
+    "hashes": {
+      "raw": "sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a",
+      "semantic": "sha256:a8f2e47b0444a07902c49f613171722ca45622bba37720eddcc7266a669a6bbc",
+      "intent": "sha256:af4c0a81db5e35825343adae7af9ba7b5cdc9016026e4d926c34877b565d8602",
+      "protected": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "components": 50,
+    "pins": 136,
+    "nets": 35,
+    "warnings": 0,
+    "capturedAt": "2026-12-22T09:49:11+00:00",
+    "files": [
+      {
+        "path": "AD131M04.eprj3",
+        "size": 2389,
+        "sha256": "d60be1a9aabf8eeadaf3eb8f29f27d84b90ffd4f42e69bcd65a2a8f6f0715b42"
+      },
+      {
+        "path": "eprj3-intro.md",
+        "size": 5831,
+        "sha256": "562c143f175d6d8f86f9566f28444a5154caa9d4c01ee4d57eea092910486c5f"
+      },
+      {
+        "path": "panel/Panel1.epan2",
+        "size": 294,
+        "sha256": "964d24de33d25e2c3286962836bcf9a572020fea44efce19af21d5f6f169b36b"
+      },
+      {
+        "path": "pcb/PCB1.epcb2",
+        "size": 804615,
+        "sha256": "81976448616b826b6e667e9242d4ed6d229e6b0ea602ae9aacf4d16ed290f7df"
+      },
+      {
+        "path": "sch/Schematic1/P1.esch2",
+        "size": 924284,
+        "sha256": "c8c0992f82d0c5cfc48a251023304022ba98df13305e23fc3090debee00a09c4"
+      },
+      {
+        "path": "sch/Schematic1/Schematic1.ecfg",
+        "size": 897,
+        "sha256": "207886da0494201d1f39af6a7f345fbeb443c80d3bef7edfce2eb3662381bb95"
+      }
+    ]
+  },
+  "caseFiles": {
+    "request.md": "sha256:701e0ecb6091f3c2af118f02d1356744d596f20def99602906751180a9e79ae6",
+    "blocks.yaml": "sha256:eb27e9fb1d445f8ae1b71141c19ea73b3644149eb0c52c24f950721d8a20644d",
+    "tests.yaml": "sha256:c5cd2b8e9b75565760420e371eff00b51b86a39779bc3348f2e9eac6ef4fc6d7",
+    "spec.json": "sha256:648ba3387a750d8f9caea4a7e7c040ec61b4f7e28a4655d9d08f977082f8f294",
+    "expected_changes.yaml": "sha256:a3ecf089446fce54c5bd987ac28c3d015a8612dc1d3dec036857ff1ce6985b13",
+    "spec-candidate-a.json": "sha256:641e1cfd658f63faf49ed30b316fa54da62eab9e2b75d9fc5e4a49e304a6a3d9",
+    "expected_changes_a.yaml": "sha256:0caa28c0534bc75af4b5a321b187cbd2e79e2415ea5925d9f039dc6f25bd6971"
+  }
+}
