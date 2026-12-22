@@ -337,7 +337,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] 可选 T3 供电换型脚本（加分项，不计入完赛；已实跑 PASS，见上）
 - [x] 多模型矩阵真实模型单元格（M1 达成，12/22）：`deepseek-v4-pro` + `glm-5.3-flash` 2/2 全部 T1 PASS、`baselineMet=true`（`docs/07` API-30/31；判据 `bomDelta` 防 no-op，request 改「再增加一路」）
 - [x] 全量验收自检 36/36 全绿（12/22，API-32）：`selftest --all` PASS 36 / FAIL 0 / SKIP 0，exit 0；判据→命令→证据逐项映射见 `docs/13-验收汇总.md`
-- [x] 真实项目改版（AD131M04，12/22，API-33）：`cases/real-ad131m04/`（50 器件 / 136 引脚 / 35 网络，R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4` 封装受保护），实跑 `tx=COMMITTED`、`verify=PASS`（intent 9/9、regression 3/3、trace 3/3、`degraded=[]`），详见 `docs/13` §8
+- [x] 真实项目改版（AD131M04，12/22，API-33）：`cases/real-ad131m04/`（50 器件 / 136 引脚 / 35 网络，R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4` 封装受保护；加固后 5 块 11 断言 + 5 回归 + 4 项故障注入负向测试 4/4 捕获），实跑 `tx=COMMITTED`、`verify=PASS`（intent 11/11、regression 5/5、trace 3/3、`degraded=[]`），详见 `docs/13` §8
 - [ ] 演示视频（M4）
 - [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）
 

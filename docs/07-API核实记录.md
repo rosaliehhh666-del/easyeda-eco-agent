@@ -1083,28 +1083,35 @@ M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志�
 **① 工程与案例**
 
 - 工程来源：`D:/dpj/PCB/AD131M04.epro2`（ADS131M04 四通道 24 位 ΔΣ ADC 采集模块，376 KB）→ 客户端官方接口转换为本地文件夹工程 `.eir_tmp/real-boards/AD131M04/`（50 器件 / 136 引脚 / 35 网络，含 `pcb/PCB1.epcb2` 与 `panel/Panel1.epan2`）。工程本身暂不入库。
-- 案例：`cases/real-ad131m04/`（`blocks.yaml` 4 块 9 断言 + `tests.yaml` 3 回归套件 + `spec.json` + `run.py`）。
+- 案例：`cases/real-ad131m04/`（加固后：`blocks.yaml` 5 块 11 断言（含 CLOCK、差分正/负独立路径+跨接电容+不短接）、`tests.yaml` 5 回归套件、`expected_changes.yaml` 变更白名单、`verify_negative.py` 4 项故障注入、`spec.json`、`run.py`）。
 - 需求（候选 B）：SPI 串阻 `R9–R14` 由 `33Ω` 批量改为 `22Ω`，保护连接器 `J5` 及 `SMA1–SMA4` 封装。
 
-**② 实跑结果**
+**② 实跑结果（加固后重跑，`.eir_tmp/real-ad131m04-out-v2/`，2m14s）**
 
 ``cmd
 set EIR_LCEDA_PRO_EXE=D:\dpj\PCB\lceda-pro\lceda-pro.exe
-.venv\Scripts\python.exe cases\real-ad131m04\run.py --out .eir_tmp\real-ad131m04-out
+.venv\Scripts\python.exe cases\real-ad131m04\run.py --out .eir_tmp\real-ad131m04-out-v2
 ``
 
 输出：`REAL real-ad131m04      PASS  comps=50 edited=R9,R10,R11,R12,R13,R14 protected=J5,SMA1,SMA2,SMA3,SMA4 tx=COMMITTED verify=PASS`
 
-**③ 证据摘要（`.eir_tmp/real-ad131m04-out/`）**
+**③ 证据摘要（`.eir_tmp/real-ad131m04-out-v2/`）**
 
 - `changesetId`：`CS-REAL-AD131M04-R1`（6 × `set_property`）
 - `tx`：`COMMITTED`，`degraded=[]`
-- `verify`：`PASS`（六段全绿：`intent` 9/9、`regression` 3/3、`global`、`protected`、`diff`、`trace` 3/3）
+- `verify`：`PASS`（六段全绿：`intent` 11/11、`regression` 5/5、`global` 4/4、`protected` 5/5、`diff`、`trace` 3/3）
 - 四哈希：
-  - `raw`：`sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a` → `sha256:1ae5791b848319305c5a24646e52015410bfd4c2cecac65a0565368fbf8ee0db`
+  - `raw`：`sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a` → `sha256:ba2a861cf1fc8d7577e21932d3882957b085944b0d1808fb76ab01336d96ca9a`
   - `semantic`：`sha256:a8f2e47b0444a07902c49f613171722ca45622bba37720eddcc7266a669a6bbc` → `sha256:afb9c41947d9a84566e1329b5acaf5afe55c6b0506d30ab8ab6a6bcbfb2da07e`
-  - `intent`：`sha256:731bab2659f159b334fa72f8da64e10d177ae6a8d0fc70ee0b5be454d5d99cab`（不变）
-  - `protected`：`sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945`（不变）
+  - `intent`：`sha256:af4c0a81db5e35825343adae7af9ba7b5cdc9016026e4d926c34877b565d8602`（不变）
+  - `protected`：`sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945`（不变；受保护对象子集 `3831ed1d…` 前后相等）
 - 文件差异：仅变更 `AD131M04.eprj3` 与 `sch/Schematic1/P1.esch2`；`pcb/PCB1.epcb2`、`panel/Panel1.epan2`、`eprj3-intro.md`、`sch/Schematic1/Schematic1.ecfg` 未变更。
 - 对象差异：`bom_delta` `add=0/remove=0/replace=0`，`changed=6`（仅 `R9–R14` 的 `value` 字段）。
 - 三证：`readback` 6/6 PASS（`mismatchedProperties=[]`、`unverifiableProperties=[]`）；`hashes` PASS（`directoryRawMatchesSnapshot=true`）；`netlist` PASS（`sch_Netlist.getNetlist('JLCEDA')`，35 网络 / 136 端点前后一致，`pinConsistency=true`）。
+
+**④ 加固件（提交 `1dd97fe`）与负向测试（离线实跑）**
+
+- `blocks.yaml`：5 块 11 断言（新增 `CLOCK`：X1/R15/R16/C7；模拟输入按差分**正/负独立路径**断言，C1–C4 跨接在 U1 对应 +/- 引脚间，不假设正负端连通；`DIGITAL_IF` 逐路 `J5.x → R9–R14 → U1.xx` 与上拉/R17/R18）。`intent lint`：0 error / 0 warning。
+- `tests.yaml`：5 套件 `RG-ADC / RG-CLOCK / RG-ANALOG / RG-SPI / RG-CONNECTORS`，基线快照上 5/5 PASS。
+- `verify_negative.py`：向基线快照注入 4 个故障（断 `R15.1` 时钟、短接 `AIN1+/AIN1-`、断 `J5.1`、`SMA1.5` 接地）→ **4/4 全部被捕获**（`blocks=FAIL` 或对应回归测试 FAIL）。
+- `expected_changes.yaml`：预期变更白名单（仅允许 R9–R14 `value` 33Ω→22Ω；BOM/网表/引脚/警告预期；PCB/面板文件不变；保护对象 J5/SMA1–4/U1/X1/L1）——当前为**声明文件**，尚未接入 `run.py` 自动比对（待办）。
