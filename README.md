@@ -328,7 +328,6 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] T3 供电换型案例（可选加分）：`cases/t3-power-resupply/`（planner 模板 + 案例级 blocks.yaml + T3 回归套件 + run.py）；真实客户端实跑 PASS（`docs/07` API-29：BOM `+0/-4`、网络 `+2/-3`、verify 六段全 PASS、readback 8/8）；verify 读回证明新增 superseded 语义（同对象被后续 op 覆盖时退化为适用性校验，由覆盖 op 终态校验锚定现实）
 - [x] M2 案例脚本化：T2（`cases/t2-remove-block/`）、N1（`cases/n1-regression-neg/`）、E1/E6（`cases/anomalies/`）、F1–F6+E3/E5/E7（`cases/fault/`）、golden（`cases/golden/`）、一键 `cases/run-all.sh`（`docs/07` API-24）
 - [x] E2 真实库查询补跑：`src/eir/library.py` 写前预检 + `cases/e2-unresolvable/run.py`（真实库：`STM32H750VBT6` 现为 `C404010`；负例 `STM32H750VBT6-NOPE` → `E_UNRESOLVABLE`(3)、候选 `STM32H750VBT6`/`STM32H750VBT6TR`、零写入；`docs/07` API-25）
-- [ ] 剩余：真实多模型矩阵单元格（M1 底线 ≥2 家，机制已就绪，待强模型凭据；见 `docs/11-交接文档.md`）
 - [x] `cases/_baseline/board/` 基线工程模板落地：`format validate` 0 error / 0 warning，headless 可打开、`eir snapshot` 可读（`docs/07` API-14）
 - [x] 基线电路填充（`docs/04` §0）：16 器件 / 8 网络（`POWER_INPUT` J1/F1/D1、`LDO_RAIL` U1/C1–C3、`POWER_INDICATOR` LED1/R1、`BUZZER_DRIVER` R2/Q1/BZ1/D2、TP1–TP3），网表与设计一致、`eir snapshot` 两次一致（`docs/07` API-15）
 - [x] `cases/_baseline/blocks.yaml`：4 个功能块 / 8 个 require（`path_matches`、`no_bypass_path`、`nets_not_equivalent`、`all`）；`eir snapshot --blocks` 两次一致，intent `sha256:42593038…`（`docs/07` API-16）
