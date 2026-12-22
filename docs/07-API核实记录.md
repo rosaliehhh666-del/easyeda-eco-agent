@@ -1051,3 +1051,27 @@ M1 要求「≥2 家真实模型全部案例 PASS」，M2/M3 要求逐格日志�
 **⑥ 单测**：**302 passed, 10 subtests passed**（+`_post_openai` max_tokens/重试 2 项、M2 尾缀 1 项）。
 
 **⑦ 结论**：**M1 达成（2/2 家，≥2 门槛）**；M2/M3 PASS；`docs/11`/`docs/12` 的 M1 阻塞解除。剩余：M4 收尾（视频 / README / 验收报告 / 提交）与可选 3 家加分。
+
+---
+
+## API-32 · 全量 selftest 36/36 全绿：P1/P2 环境前置澄清 + M1/M2/M3 真实模型证据落盘（2026-12-22）
+
+**① 运行**
+
+`uv run eir selftest --all --project cases/_baseline/board --providers .eir_tmp/providers-active.yaml --min-providers 2 --format md --out .eir_tmp/selftest-all.json --artifacts .eir_tmp/selftest-all-artifacts`（凭据走用户级环境变量注入；约 55 分钟）。
+
+**结论：PASS 36 / FAIL 0 / SKIP 0，exit 0。** P1=`client 4.1.128`；P2=`connected=True versionMatch=True`；M1=`providers passing all cases: ['deepseek-v4-pro', 'glm-5.3-flash'] (2/2 required)`；M2 逐格日志 missing=0；M3 `commit=cf864fc`、caseSet 哈希 `b78f52f4…` 与 matrix-real 一致。
+
+**② 首次运行的三个 FAIL 与修正（如实记录）**
+
+第一次全量运行 33 PASS / 3 FAIL / 0 SKIP（exit 1）：
+
+1. **P1 `client None`、P2 `connected=False versionMatch=False`**：`doctor`/`mode` 的桥接值需要**活的 lceda-pro 编辑器实例**（API-26/12/21 那轮通过时编辑器开着）。当晚编辑器被清理导致两探针失败——**环境前置条件，非代码缺陷**。修正：启动 lceda-pro GUI 后 `doctor` 即返回 `4.1.128 / connected=true / versionMatch=true`。P3/P4 不受影响（工程探针走 headless 会话）。
+2. **M1 glm-5.3-flash 单格 `state=INVALID`（瞬态）**：同模型在 `.eir_tmp/matrix-real` 刚以 359s PASS（API-31），判定为瞬态 API/网络故障；本次重跑同一格 PASS（443993ms 跑完 M1 段）。`--artifacts` 由此引入——格级日志/工件持久化到 `.eir_tmp/selftest-all-artifacts/matrix/`，可事后定位。
+
+**③ 诚实注记**
+
+- M3 evidence `dirty=True`：运行期间工作区有**仅文档**改动（`docs/13-验收汇总.md` 创建），案例与代码无变化——caseSet 哈希与已提交 matrix-real 完全一致。
+- 全程 10+ 个 lceda-pro 会话由 selftest 管理（P 组探针、G 组案例、M 组矩阵逐格），未遗留僵尸进程。
+
+**④ 结论**：docs/02 验收表的 P1–P4 / G1–G22 / E1–E7 / M1–M3 共 36 项在**同一 commit（cf864fc）+ 两家真实模型（DeepSeek V4 Pro + 智谱 GLM-5.3-Flash）**下全部 PASS——完赛标准全项达成。证据索引见 `docs/13-验收汇总.md`。
