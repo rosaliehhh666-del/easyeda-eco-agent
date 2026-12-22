@@ -4,7 +4,17 @@
 
 `#嘉立创EDA AI生态热身赛`
 
-> **当前状态（2026-12-20）**：方案 v0.4 已定稿（`docs/00–09`）；M0 门 0 已完成（本地文件夹 `.eprj3` 工程：生成、打开、写入落盘、导线连通、`replace`/`remove`、重开持久化、关会话后备份恢复逐字节一致，`docs/07` API-10/11/12）；**M1 内核 + M2 校验 / 报告 / 回环 / 矩阵 + M3 闭环收敛验收已落地并真实客户端实跑**：`eir doctor` / `snapshot` / `plan` / `apply` / `verify --trace` / `golden` / `intent lint|run|test` / `regression run` / `loop` / `replay` / `matrix`（基线 `intent run` 8/8 PASS、`regression run` 4/4 PASS、I1–I6 12/12 PASS；T1 实跑 `rounds=2`：r1 `current_limit` 拦截回滚 → r2 提交，replay 一致；`verify --trace` 六段全 PASS，产出 `report.json/md/html` + `junit.xml` + 三证文件；`golden` 16/16 器件原样写回、`semantic_hash` 不变；`matrix` T1-indicator × `offline-template` PASSED 并落盘逐格日志；E4 不收敛 `rounds=3` 触发 `E_NOT_CONVERGING` 并逐字节回滚、G20 闭包越界 `E_OUT_OF_CLOSURE` 零写入、T1 loop+replay 复跑一致；**M2 案例脚本化**：T2 删除蜂鸣器块（BOM `+0/-4`、网络 `+2/-5`、回归 4/4、`verify` 六段全 PASS、`set_no_connect` 降级入报告）、N1 回归反例（去 C2 → `RG-LDO` FAIL）、E1/E6（`E_NOT_SUPPORTED`/`E_ORPHAN_COMPONENT` 零写入）、F1–F6+E3/E5/E7 故障注入全 PASS、golden 包装与 `cases/run-all.sh` 落地；E2 按真实库查询补跑（`STM32H750VBT6` 已在库 `C404010` → 改用 `STM32H750VBT6-NOPE`，写前预检 `E_UNRESOLVABLE`(3) 列候选 `STM32H750VBT6`/`…TR`、零写入）；**补齐收尾命令并真实客户端实跑**：`eir diff`（四层差异 + `minimality` 未触碰 UUID/端点不变）、`eir export --bom`（真实 `getBomFile('csv')` 16 器件 + `bom_delta` 比对、Gerber/STEP SKIP）、`eir apply --replay`（BOM/网表/哈希一致率 100%）、`eir doctor --probe`（实时能力三态探测）、`eir selftest`（P1–P4/G1–G22/E1–E7/M1–M3 共 36 项验收自检）；**M4 前置落地**：`eir.llm_provider` 命令适配器（`eir-llm-provider` 入口，`builtin`/`deepseek`/`glm`/`openai`/`anthropic`/`generic` 可插拔，凭据仅环境变量注入，无 key 回退离线模板），`command` provider × T1 离线实跑 PASS；**283 项单测通过**；真实多模型单元格待填入 ≥2 家真实 API key）；**基线工程 `cases/_baseline/board/` 已落地**（模板告警清零 + 电路 16 器件 / 8 网络，`format validate` 0 error / 0 warning；`blocks.yaml`（4 块 / 8 require）与 `tests.yaml`（4 条 RG-*）已建，`docs/07` API-14…27）。下文其余命令与预期结果是目标态；进度见 `docs/05-里程碑.md`。
+> **当前状态（2026-12-22）：完赛标准全项达成**——`docs/02-验收表.md` 的 P1–P4 / G1–G22 / E1–E7 / M1–M3 共 36 项验收自检全绿（`selftest --all` → PASS 36 / FAIL 0 / SKIP 0，exit 0，`docs/07` API-32）；判据 → 命令 → 证据的逐项映射见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md)。
+
+| 验收项 | 结果 | 证据 |
+|---|---|---|
+| 单元测试 | **302 passed** | `uv run python -m unittest discover -s tests` |
+| 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…29；一键 `bash cases/run-all.sh` |
+| **多模型矩阵（M1 底线 ≥2 家）** | **2/2 家全部案例 PASS：`deepseek-v4-pro@2026-12`（DeepSeek 官方）+ `glm-5.3-flash@2026-12`（智谱官方）**，`providersPassedAllCases` 含两家、`baselineMet=true`；T1 判据按提交事务的**实际工程差异**（BOM `+2/-0`）判定需求被真正满足——no-op changeset 无法通过 | 逐格日志（命令/版本/耗时/退出码）+ `docs/07` API-30/31 |
+| 事务安全 | 回滚逐字节一致、回滚失败独立终态（exit 4）、三证（读回/哈希/独立网表）齐备、降级零静默 | API-18/20/24 |
+| 模型接入方式 | `eir-llm-provider` 命令适配器（`deepseek`/`glm`/`openai`/`anthropic`/`siliconflow`/`generic` 可插拔），凭据仅环境变量注入；模型只产出变更单，**引擎是唯一裁判** | API-27/28 |
+
+命令全集与案例预期见下文；进度明细见 [`docs/05-里程碑.md`](docs/05-里程碑.md)，API 逐条实测记录见 [`docs/07-API核实记录.md`](docs/07-API核实记录.md)。
 
 ---
 
@@ -156,7 +166,7 @@ bash cases/run-all.sh [--out <dir>] [--with-matrix]
 
 # 单独运行（请对基线副本操作，不要直接改 cases/_baseline/board）
 eir snapshot --project <copy> --blocks cases/_baseline/blocks.yaml --out snap.json
-eir plan --snapshot snap.json --request "在 3V3 上加一个电源指示灯。" --out changeset.json
+eir plan --snapshot snap.json --request "在 3V3 上再增加一路电源指示灯。" --out changeset.json
 eir apply --project <copy> --changeset changeset.json \
           --blocks cases/_baseline/blocks.yaml --suite cases/_baseline/tests.yaml --out tx.json
 eir loop --project <clean-copy> --blocks cases/_baseline/blocks.yaml \
@@ -178,7 +188,10 @@ eir verify --project <copy> --baseline before.json --changeset changeset.json \
 eir golden --project <copy> --out golden-out/
 
 # 多 provider 兼容性矩阵（M1–M3：同一 commit + 同一案例集；--record 落盘逐格日志）
+# 离线参考 provider（评委回归无需任何 Key）：
 eir matrix --cases cases/ --providers providers.yaml --record --out matrix-out/ --min-providers 1
+# 真实模型（本地 providers 文件，凭据走环境变量；已实测 2/2 家 PASS、baselineMet=true）：
+eir matrix --cases cases/ --providers providers.local.yaml --record --out matrix-out/ --min-providers 2
 
 # 真实模型 command 适配器（M4）：凭据从环境变量注入，无 key 回退离线模板
 eir-llm-provider --provider deepseek --snapshot snap.json --request-file req.txt \
@@ -203,6 +216,9 @@ eir doctor --probe --editor --out capabilities.json
 # 验收表自检（P1–P4 / G1–G22 / E1–E7 / M1–M3 共 36 项；--only 子集、--all 全量、--format md|json）
 eir selftest --project <copy> --only G9,G12,G17 --format md
 eir selftest --project <copy> --all --out selftest.json   # 全量真实客户端，耗时数十分钟
+# 含真实模型 M1–M3 判定（providers 文件含两家 kind: model 的 command provider；需编辑器在线 + Key 走环境变量）
+eir selftest --all --project cases/_baseline/board --providers providers.local.yaml --min-providers 2 \
+             --format md --out selftest.json --artifacts selftest-artifacts/
 ```
 
 退出码：`0=PASS`　`1=FAIL`　`2=BLOCKED`　`3=INVALID_INPUT`　`4=ROLLBACK_FAILED`（回滚失败为独立终态）。
@@ -251,11 +267,13 @@ G   golden（可选）       PASS  semantic_hash unchanged
 ```
 easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/easyeda-eco-agent）
 ├── README.md · SKILL.md · pyproject.toml
-├── docs/                          # 00–09 设计与 API 核实记录
-├── src/eir/                       # CLI 与引擎（M1 12/23 起）
+├── docs/                          # 00–13 设计、API 核实与验收汇总
+├── src/eir/                       # CLI 与引擎（snapshot/plan/apply/verify/loop/matrix/selftest/llm_provider 等）
 ├── cases/                         # 可运行夹具（随仓库提交）
 │   ├── _baseline/                 # board/（.eprj3 文件夹工程）+ blocks.yaml + tests.yaml
-│   ├── intent/ · t1-indicator/ · fault/ · e1-…e7-…
+│   ├── t1-indicator/ · t2-remove-block/ · t3-power-resupply/
+│   ├── intent/ · n1-regression-neg/ · e2-unresolvable/ · e4-no-converge/ · g20-closure/
+│   ├── anomalies/ · fault/ · golden/ · matrix.yaml · run-all.sh
 └── scripts/
 ```
 
@@ -274,9 +292,13 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/04-测试案例.md](docs/04-测试案例.md) | T1/T2/T3、I1–I6、N1、F1–F6、E1–E7、golden |
 | [docs/05-里程碑.md](docs/05-里程碑.md) | M0–M4 排期、决策门、commit 节奏 |
 | [docs/06-报名立项表填写.md](docs/06-报名立项表填写.md) | 报名资料（已提交，不改） |
-| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…12 实测事实（屏障 BETA、导出走 invoke、云工程 save()、本地文件夹工程写入/回滚等） |
+| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…32 逐条实测事实（屏障 BETA、导出走 invoke、本地文件夹工程写入/回滚、真实模型矩阵与 36/36 全量自检等） |
 | [docs/08-方案评审与合并.md](docs/08-方案评审与合并.md) | v0.4 合并纪要（采纳与裁剪项） |
 | [docs/09-总览与防跑偏.md](docs/09-总览与防跑偏.md) | 一页看清边界、现状与下一步 |
+| [docs/10-API-Key申请指引.md](docs/10-API-Key申请指引.md) | 智谱 / DeepSeek Key 申请与环境变量注入 |
+| [docs/11-交接文档.md](docs/11-交接文档.md) | M4 交接：真实模型链路、剩余工作、已知坑 |
+| [docs/12-M1解锁方案.md](docs/12-M1解锁方案.md) | M1 解锁执行方案（含判定细节与 no-op 教训） |
+| [docs/13-验收汇总.md](docs/13-验收汇总.md) | 验收判据 → 命令 → 证据的逐项映射 + 量化指标 |
 
 ## 开发状态
 
