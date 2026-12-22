@@ -1,6 +1,12 @@
 # AD131M04（ADS131M04 四通道 24 位 ΔΣ ADC 采集模块）意图声明（blocks/v1）
 # 来源：.eir_tmp/real-boards/AD131M04.snapshot.json（50 器件 / 136 引脚 / 35 网络）
-# 仅覆盖本改版需校验与回归的关键功能块；不影响其余未覆盖器件。
+# 关键核对（基于真实快照，非推测）：
+#   - 4 路差分模拟输入正负端为独立路径；C1–C4 为差分跨接电容（接在 U1 的 +/- 输入脚之间，非对地）
+#   - CH1: R3(AIN1+→U1.3), R4(AIN1-→U1.4), C2 跨 U1.3–U1.4
+#   - CH2: R5(AIN2+→U1.5), R6(AIN2-→U1.6), C3 跨 U1.5–U1.6
+#   - CH3: R7(AIN3+→U1.7), R8(AIN3-→U1.8), C4 跨 U1.7–U1.8
+#   - CH4: R1(AIN4+→U1.9), R2(AIN4-→U1.10), C1 跨 U1.9–U1.10
+#   - R17(10kΩ) 上拉 3.3V_D 至 U1.12 侧($1N35)；R18(10kΩ) 上拉 3.3V_D 至 J5.6 侧($1N43)
 version: 1
 
 blocks:
@@ -13,7 +19,7 @@ blocks:
       - { id: GND,  net: GND,    role: ground }
       - { id: CLK,  net: clk,    role: clock }
     requires:
-      - id: power_supplies
+      - id: u1_power_and_ground
         assert:
           all:
             - { type: pin_connected, pin: "U1.1",  net: "3.3V_A" }
@@ -22,11 +28,34 @@ blocks:
             - { type: pin_connected, pin: "U1.19", net: "GND" }
             - { type: nets_not_equivalent, a: { port: AVDD }, b: { port: GND } }
             - { type: nets_not_equivalent, a: { port: DVDD }, b: { port: GND } }
-      - id: clock_and_cap
+      - id: u1_clock_and_cap
         assert:
           all:
-            - { type: pin_connected, pin: "U1.17",  net: "clk" }
-            - { type: pin_connected, pin: "C13.2",  net: "GND" }
+            - { type: pin_connected, pin: "U1.17", net: "clk" }
+            - { type: path_matches, from: { pin: "U1.18" }, to: { port: GND }, through: [{ ref: C13 }] }
+            - { type: pin_connected, pin: "C13.2", net: "GND" }
+
+  - id: CLOCK
+    intent: oscillator_8p192mhz_clock_chain
+    members: [X1, R15, R16, C7]
+    ports:
+      - { id: DVDD, net: 3.3V_D, role: power_in }
+      - { id: GND,  net: GND,    role: ground }
+      - { id: CLK,  net: clk,    role: clock }
+    requires:
+      - id: oscillator_power_and_enable
+        assert:
+          all:
+            - { type: pin_connected, pin: "X1.4", net: "3.3V_D" }
+            - { type: pin_connected, pin: "X1.2", net: "GND" }
+            - { type: path_matches, from: { port: DVDD }, to: { pin: "X1.1" }, through: [{ ref: R16 }] }
+      - id: clock_series_and_filter
+        assert:
+          all:
+            - { type: path_matches, from: { pin: "X1.3" }, to: { port: CLK }, through: [{ ref: R15 }] }
+            - { type: pin_connected, pin: "R15.1", net: "clk" }
+            - { type: pin_connected, pin: "C7.2", net: "clk" }
+            - { type: pin_connected, pin: "C7.1", net: "GND" }
 
   - id: ANALOG_IN
     intent: four_channel_diff_rc_input
@@ -41,30 +70,34 @@ blocks:
       - { id: AIN4_P, net: "AIN4+", role: input }
       - { id: AIN4_N, net: "AIN4-", role: input }
     requires:
-      - id: rc_diff_ch1
+      - id: ch1_diff_paths
         assert:
-          type: path_matches
-          from: { port: AIN1_P }
-          to:   { port: AIN1_N }
-          through: [{ ref: R3 }, { ref: C2 }, { ref: R4 }]
-      - id: rc_diff_ch2
+          all:
+            - { type: path_matches, from: { port: AIN1_P }, to: { pin: "U1.3" }, through: [{ ref: R3 }] }
+            - { type: path_matches, from: { port: AIN1_N }, to: { pin: "U1.4" }, through: [{ ref: R4 }] }
+            - { type: path_matches, from: { pin: "U1.3" },  to: { pin: "U1.4" }, through: [{ ref: C2 }] }
+            - { type: nets_not_equivalent, a: { port: AIN1_P }, b: { port: AIN1_N } }
+      - id: ch2_diff_paths
         assert:
-          type: path_matches
-          from: { port: AIN2_P }
-          to:   { port: AIN2_N }
-          through: [{ ref: R5 }, { ref: C3 }, { ref: R6 }]
-      - id: rc_diff_ch3
+          all:
+            - { type: path_matches, from: { port: AIN2_P }, to: { pin: "U1.5" }, through: [{ ref: R5 }] }
+            - { type: path_matches, from: { port: AIN2_N }, to: { pin: "U1.6" }, through: [{ ref: R6 }] }
+            - { type: path_matches, from: { pin: "U1.5" },  to: { pin: "U1.6" }, through: [{ ref: C3 }] }
+            - { type: nets_not_equivalent, a: { port: AIN2_P }, b: { port: AIN2_N } }
+      - id: ch3_diff_paths
         assert:
-          type: path_matches
-          from: { port: AIN3_P }
-          to:   { port: AIN3_N }
-          through: [{ ref: R7 }, { ref: C4 }, { ref: R8 }]
-      - id: rc_diff_ch4
+          all:
+            - { type: path_matches, from: { port: AIN3_P }, to: { pin: "U1.7" }, through: [{ ref: R7 }] }
+            - { type: path_matches, from: { port: AIN3_N }, to: { pin: "U1.8" }, through: [{ ref: R8 }] }
+            - { type: path_matches, from: { pin: "U1.7" },  to: { pin: "U1.8" }, through: [{ ref: C4 }] }
+            - { type: nets_not_equivalent, a: { port: AIN3_P }, b: { port: AIN3_N } }
+      - id: ch4_diff_paths
         assert:
-          type: path_matches
-          from: { port: AIN4_P }
-          to:   { port: AIN4_N }
-          through: [{ ref: R1 }, { ref: C1 }, { ref: R2 }]
+          all:
+            - { type: path_matches, from: { port: AIN4_P }, to: { pin: "U1.9" },  through: [{ ref: R1 }] }
+            - { type: path_matches, from: { port: AIN4_N }, to: { pin: "U1.10" }, through: [{ ref: R2 }] }
+            - { type: path_matches, from: { pin: "U1.9" },  to: { pin: "U1.10" }, through: [{ ref: C1 }] }
+            - { type: nets_not_equivalent, a: { port: AIN4_P }, b: { port: AIN4_N } }
 
   - id: DIGITAL_IF
     intent: spi_header_with_series_damping
@@ -73,13 +106,15 @@ blocks:
       - { id: DVDD, net: 3.3V_D, role: power_in }
       - { id: GND,  net: GND,    role: ground }
     requires:
-      - id: header_power
+      - id: header_power_and_pullups
         assert:
           all:
             - { type: pin_connected, pin: "J5.7", net: "3.3V_D" }
             - { type: pin_connected, pin: "J5.8", net: "GND" }
-            - { type: pin_connected, pin: "R17.1", net: "3.3V_D" }
-            - { type: pin_connected, pin: "R18.1", net: "3.3V_D" }
+            - { type: pin_connected, pin: "J5.9", net: "GND" }
+            - { type: pin_connected, pin: "J5.10", net: "GND" }
+            - { type: path_matches, from: { port: DVDD }, to: { pin: "U1.12" }, through: [{ ref: R17 }] }
+            - { type: path_matches, from: { port: DVDD }, to: { pin: "J5.6" },  through: [{ ref: R18 }] }
       - id: spi_series_links
         assert:
           all:

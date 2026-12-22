@@ -1,0 +1,39 @@
+# 机器可读的预期变更白名单（Candidate B · 正式展示版本）
+# 用于把「计划成功生成」与「计划内容正确」拆开校验。
+version: 1
+case: real-ad131m04
+changeset_id: CS-REAL-AD131M04-R1
+description: "SPI 接口阻尼参数改版：R9–R14 电阻值由 33Ω 统一调整为 22Ω（不做未实测的性能提升结论）"
+
+allowed_changes:
+  - { ref: R9,  field: value, from: "33Ω", to: "22Ω" }
+  - { ref: R10, field: value, from: "33Ω", to: "22Ω" }
+  - { ref: R11, field: value, from: "33Ω", to: "22Ω" }
+  - { ref: R12, field: value, from: "33Ω", to: "22Ω" }
+  - { ref: R13, field: value, from: "33Ω", to: "22Ω" }
+  - { ref: R14, field: value, from: "33Ω", to: "22Ω" }
+
+expected_deltas:
+  bom_added: 0
+  bom_removed: 0
+  bom_replaced: 0
+  components_changed: 6
+  nets_added: 0
+  nets_removed: 0
+  pin_count_delta: 0
+  warnings: 0
+
+unchanged_files:
+  - "pcb/PCB1.epcb2"
+  - "panel/Panel1.epan2"
+  - "sch/Schematic1/Schematic1.ecfg"
+
+protected_objects:
+  - { kind: footprint, ref: J5 }
+  - { kind: footprint, ref: SMA1 }
+  - { kind: footprint, ref: SMA2 }
+  - { kind: footprint, ref: SMA3 }
+  - { kind: footprint, ref: SMA4 }
+  - { kind: footprint, ref: U1 }
+  - { kind: footprint, ref: X1 }
+  - { kind: footprint, ref: L1 }
