@@ -22,6 +22,37 @@ def _load_json(path: Path) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _collect_real_llm() -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, folder in (("deepseek", "real-ad131m04-llm-ds"), ("glm", "real-ad131m04-llm-glm")):
+        d = TMP / folder
+        meta = _load_json(d / "llm_meta.json")
+        if not meta:
+            continue
+        report = _load_json(d / "verify" / "report.json")
+        tx = _load_json(d / "tx.json")
+        timings = _load_json(d / "timings.json")
+        out[key] = {
+            "board": meta.get("board"),
+            "provider": meta.get("provider"),
+            "state": (report or {}).get("state") or ("PLAN_FAIL" if not meta.get("planPassed") else "PLAN_PASS"),
+            "txState": (tx or {}).get("state"),
+            "roundsUsed": meta.get("roundsUsed"),
+            "usedSpec": bool(meta.get("usedSpec")),
+            "summary": (report or {}).get("summary"),
+            "degraded": (report or {}).get("degraded"),
+            "timings": timings,
+            "planDurationMs": meta.get("totalDurationMs"),
+            "note": (
+                "网络层连接重置 (WinError 10054)"
+                if not meta.get("planPassed")
+                and any("10054" in str(r.get("error", "")) for r in (meta.get("rounds") or []))
+                else None
+            ),
+        }
+    return out
+
+
 def main() -> int:
     selftest = _load_json(TMP / "selftest-all.json") or {}
     matrix = _load_json(TMP / "matrix-real" / "matrix.json") or {}
@@ -104,6 +135,7 @@ def main() -> int:
             },
         },
         "interceptionDemo": interception.get("summary") or {"total": 0, "blocked": 0, "missed": 0},
+        "realLlm": _collect_real_llm(),
         "manualBaseline": {
             "recorded": False,
             "note": "未录入人工操作对照耗时，故不计算未经验证的效率提升百分比。",

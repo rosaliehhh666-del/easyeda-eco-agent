@@ -36,6 +36,7 @@ def main() -> int:
     ad_rb = m["realBoards"]["AD131M04"]["rollback"]
     power = m["realBoards"]["POWER"]
     ic = m["interceptionDemo"]
+    real_llm = (m.get("realLlm") or {}).get("deepseek") or {}
 
     providers_passed = mx.get("providersPassed") or []
     real_board_pass = 1 + (1 if power.get("state") == "PASS" else 0)
@@ -211,6 +212,12 @@ def main() -> int:
             <td>候选 A 单器件（R17: 10kΩ → 4.7kΩ）</td>
             <td><span class="badge pass">{_esc(ad_a.get('state'))}</span></td>
             <td>预期变更白名单 MATCH</td>
+          </tr>
+          <tr>
+            <td>AD131M04（50 器件 / 35 网络）</td>
+            <td>真实 LLM 端到端（DeepSeek，无 spec.json）</td>
+            <td><span class="badge {'pass' if real_llm.get('state') == 'PASS' else 'pending'}">{_esc(real_llm.get('state') or 'PENDING')}</span></td>
+            <td>{real_llm.get('roundsUsed') or '-'} 轮自修复；tx={_esc(real_llm.get('txState') or '-')}；8 保护对象未变</td>
           </tr>
           <tr>
             <td>POWER（电源板 · 输入保护页）</td>

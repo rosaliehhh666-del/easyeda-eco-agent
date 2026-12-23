@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-23T04:14:38+00:00",
+  "generatedAt": "2026-12-23T05:27:50+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "selftest": {
     "state": "PASS",
@@ -172,6 +172,46 @@
     "total": 5,
     "blocked": 5,
     "missed": 0
+  },
+  "realLlm": {
+    "deepseek": {
+      "board": "AD131M04",
+      "provider": "deepseek",
+      "state": "PASS",
+      "txState": "COMMITTED",
+      "roundsUsed": 2,
+      "usedSpec": false,
+      "summary": {
+        "intent": "PASS",
+        "regression": "PASS",
+        "global": "PASS",
+        "protected": "PASS",
+        "diff": "PASS",
+        "trace": "PASS"
+      },
+      "degraded": [],
+      "timings": {
+        "snapshotMs": 22805.4,
+        "planLlmMs": 20668.6,
+        "applyMs": 71229.9,
+        "verifyMs": 20363.5
+      },
+      "planDurationMs": 20668.6,
+      "note": null
+    },
+    "glm": {
+      "board": "AD131M04",
+      "provider": "glm",
+      "state": "PLAN_FAIL",
+      "txState": null,
+      "roundsUsed": 3,
+      "usedSpec": false,
+      "summary": null,
+      "degraded": null,
+      "timings": null,
+      "planDurationMs": 25738.2,
+      "note": "网络层连接重置 (WinError 10054)"
+    }
   },
   "manualBaseline": {
     "recorded": false,
