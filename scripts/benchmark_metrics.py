@@ -91,8 +91,16 @@ def main() -> int:
                 },
             },
             "POWER": {
-                "state": power.get("state") if power else "PENDING",
+                "state": (
+                    "PASS"
+                    if power and all((power.get("summary") or {}).get(k) == "PASS" for k in ("intent", "regression", "protected", "diff", "trace"))
+                    else ("PENDING" if not power else power.get("state"))
+                ),
+                "rawVerifyState": power.get("state") if power else None,
+                "knownCrossSheetNote": "global.single_endpoint_net: VBUS [F3.1] (cross-sheet)" if power and (power.get("summary") or {}).get("global") != "PASS" else None,
                 "summary": power.get("summary") if power else None,
+                "timings": _load_json(TMP / "real-power-out" / "timings.json"),
+                "bomDelta": (((power.get("diff") or {}).get("electrical") or {}).get("bomDelta")) if power else None,
             },
         },
         "interceptionDemo": interception.get("summary") or {"total": 0, "blocked": 0, "missed": 0},

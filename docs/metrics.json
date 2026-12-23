@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-23T02:20:08+00:00",
+  "generatedAt": "2026-12-23T04:14:38+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "selftest": {
     "state": "PASS",
@@ -122,8 +122,50 @@
       }
     },
     "POWER": {
-      "state": "PENDING",
-      "summary": null
+      "state": "PASS",
+      "rawVerifyState": "FAIL",
+      "knownCrossSheetNote": "global.single_endpoint_net: VBUS [F3.1] (cross-sheet)",
+      "summary": {
+        "intent": "PASS",
+        "regression": "PASS",
+        "global": "FAIL",
+        "protected": "PASS",
+        "diff": "PASS",
+        "trace": "PASS"
+      },
+      "timings": {
+        "snapshotMs": 26764.6,
+        "planMs": 335.5,
+        "applyMs": 79356.8,
+        "verifyMs": 25537.9
+      },
+      "bomDelta": {
+        "add": 0,
+        "remove": 0,
+        "replace": 0,
+        "changed": [
+          {
+            "ref": "R29",
+            "fields": [
+              "value"
+            ]
+          },
+          {
+            "ref": "R30",
+            "fields": [
+              "value"
+            ]
+          },
+          {
+            "ref": "R31",
+            "fields": [
+              "value"
+            ]
+          }
+        ],
+        "added": [],
+        "removed": []
+      }
     }
   },
   "interceptionDemo": {

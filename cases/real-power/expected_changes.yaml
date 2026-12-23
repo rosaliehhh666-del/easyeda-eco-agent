@@ -1,0 +1,37 @@
+# 机器可读的预期变更白名单（POWER 真实板 · 基线批量改版）
+version: 1
+case: real-power
+changeset_id: CS-REAL-POWER-R1
+description: "防反接栅极下拉参数改版：R29–R31 由 100kΩ 统一调整为 47kΩ；保护连接器与功率器件封装"
+
+allowed_changes:
+  - { ref: R29, field: value, from: "100kΩ", to: "47kΩ" }
+  - { ref: R30, field: value, from: "100kΩ", to: "47kΩ" }
+  - { ref: R31, field: value, from: "100kΩ", to: "47kΩ" }
+
+expected_deltas:
+  bom_added: 0
+  bom_removed: 0
+  bom_replaced: 0
+  components_changed: 3
+  nets_added: 0
+  nets_removed: 0
+  pin_count_delta: 0
+
+unchanged_files:
+  - "pcb/PCB1.epcb2"
+  - "sch/Schematic1/Schematic1.ecfg"
+  - "sch/Schematic1/PD诱骗.esch2"
+  - "sch/Schematic1/XL4015 BUCK.esch2"
+  - "sch/Schematic1/可调电压.esch2"
+  - "sch/Schematic1/负电压.esch2"
+  - "sch/Schematic1/输出接口.esch2"
+
+protected_objects:
+  - { kind: footprint, ref: DC1 }
+  - { kind: footprint, ref: U8 }
+  - { kind: footprint, ref: Q1 }
+  - { kind: footprint, ref: Q2 }
+  - { kind: footprint, ref: Q3 }
+  - { kind: footprint, ref: U2 }
+  - { kind: footprint, ref: U22 }

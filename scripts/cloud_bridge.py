@@ -73,8 +73,11 @@ def validate_eprj3_dir(project_dir: Path) -> dict[str, object]:
     }
 
 
+_B64_CHUNK_SIZE = 500_000
+
+
 def build_import_js(source_epro2: Path, out_parent: Path) -> str:
-    """Build the JS snippet invoking the official LCEDA Pro import API."""
+    """Build the JS snippet invoking the official LCEDA Pro import API (single-shot)."""
     b64 = base64.b64encode(source_epro2.read_bytes()).decode("ascii")
     out_posix = out_parent.resolve().as_posix()
     name_json = json.dumps(source_epro2.name)
@@ -90,6 +93,34 @@ def build_import_js(source_epro2: Path, out_parent: Path) -> str:
         ");",
         "return res;",
     ])
+
+
+def build_chunked_import_steps(source_epro2: Path, out_parent: Path, chunk_size: int = _B64_CHUNK_SIZE) -> list[str]:
+    """Split large .epro2 base64 into <= chunk_size invoke calls to stay under the 1 MiB CLI limit."""
+    b64 = base64.b64encode(source_epro2.read_bytes()).decode("ascii")
+    if len(b64) <= chunk_size:
+        return [build_import_js(source_epro2, out_parent)]
+
+    out_posix = out_parent.resolve().as_posix()
+    name_json = json.dumps(source_epro2.name)
+    folder_json = json.dumps(out_posix)
+    steps: list[str] = ["globalThis.__eirImportB64 = ''; return { ok: true, init: true };"]
+    for i in range(0, len(b64), chunk_size):
+        chunk = b64[i : i + chunk_size]
+        steps.append(f'globalThis.__eirImportB64 += "{chunk}"; return globalThis.__eirImportB64.length;')
+    steps.append("\n".join([
+        "const b64 = globalThis.__eirImportB64;",
+        "delete globalThis.__eirImportB64;",
+        "const bin = atob(b64); const len = bin.length; const bytes = new Uint8Array(len);",
+        "for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);",
+        f"const file = new File([bytes], {name_json}, {{ type: 'application/octet-stream' }});",
+        "const res = await eda.sys_FileManager.importProjectByProjectFile(",
+        "  file, 'JLCEDA Pro', undefined,",
+        f"  {{ operation: 'Offline Client Local Path', folderPath: {folder_json}, fileFormat: 'eprj3' }}",
+        ");",
+        "return res;",
+    ]))
+    return steps
 
 
 def _parse_cli_json(stdout: str) -> dict | None:
@@ -204,7 +235,7 @@ def main() -> int:
             print(f"ERROR: lceda-pro executable not found: {exe}", file=sys.stderr)
             return 3
         out_parent.mkdir(parents=True, exist_ok=True)
-        js_code = build_import_js(src, out_parent)
+        steps = build_chunked_import_steps(src, out_parent)
         session_id = args.session
         own_session = False
         if not session_id:
@@ -214,8 +245,16 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001
                 print(f"ERROR: {exc}", file=sys.stderr)
                 return 3
+        rc, out, err = 0, "", ""
         try:
-            rc, out, err = invoke_lceda_import(exe, js_code, session_id)
+            for idx, step_js in enumerate(steps, start=1):
+                rc, out, err = invoke_lceda_import(exe, step_js, session_id)
+                envelope = _parse_cli_json(out)
+                ok = bool(envelope and envelope.get("ok"))
+                if rc != 0 or not ok:
+                    detail = json.dumps((envelope or {}).get("error"), ensure_ascii=False) if envelope else (err or out)[:400]
+                    print(f"ERROR: lceda-pro import failed at step {idx}/{len(steps)} (exit={rc}, ok={ok}): {detail}", file=sys.stderr)
+                    return rc if rc != 0 else 1
         finally:
             if own_session:
                 _close_session(exe, session_id)
@@ -224,14 +263,11 @@ def main() -> int:
         import_result = {
             "exitCode": rc,
             "ok": ok,
+            "steps": len(steps),
             "value": (envelope or {}).get("value"),
             "stdout": out.strip()[:2000],
             "stderr": err.strip()[:2000],
         }
-        if rc != 0 or not ok:
-            detail = json.dumps((envelope or {}).get("error"), ensure_ascii=False) if envelope else (err or out)[:400]
-            print(f"ERROR: lceda-pro import failed (exit={rc}, ok={ok}): {detail}", file=sys.stderr)
-            return rc if rc != 0 else 1
 
     validation = validate_eprj3_dir(converted_dir)
     manifest = {

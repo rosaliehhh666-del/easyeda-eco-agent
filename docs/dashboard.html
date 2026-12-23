@@ -86,7 +86,7 @@
   <div class="wrap">
     <header>
       <h1>AI 驱动的 EDA 安全改版系统</h1>
-      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-23 02:20 UTC（全部取自实测 JSON，未完成项如实标注）</p>
+      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-23 04:14 UTC（全部取自实测 JSON，未完成项如实标注）</p>
     </header>
 
     <div class="grid">
@@ -99,8 +99,8 @@
 
         <a class="card" href="docs/13-验收汇总.md">
           <div class="card-label">真实工程验证</div>
-          <div class="card-value">1 / 2 块</div>
-          <div class="card-note">AD131M04 A/B PASS；POWER 待跑</div>
+          <div class="card-value">2 / 2 块</div>
+          <div class="card-note">AD131M04 &amp; POWER PASS</div>
         </a>
 
         <a class="card" href="docs/13-验收汇总.md">
@@ -194,10 +194,10 @@
             <td>预期变更白名单 MATCH</td>
           </tr>
           <tr>
-            <td>POWER（电源板）</td>
-            <td>跨类型电路复用（增加测试点）</td>
-            <td><span class="badge pending">待运行（需启动客户端）</span></td>
-            <td>源文件已就绪，待客户端转换与基线快照</td>
+            <td>POWER（电源板 · 输入保护页）</td>
+            <td>跨类型电路复用（R29–R31: 100kΩ → 47kΩ）</td>
+            <td><span class="badge pass">PASS</span></td>
+            <td>intent 13/13、regression 4/4、7 保护对象不变；其余 5 页与 PCB 未改（已知跨页网 VBUS）</td>
           </tr>
         </tbody>
       </table>

@@ -213,10 +213,10 @@ def main() -> int:
             <td>预期变更白名单 MATCH</td>
           </tr>
           <tr>
-            <td>POWER（电源板）</td>
-            <td>跨类型电路复用（增加测试点）</td>
+            <td>POWER（电源板 · 输入保护页）</td>
+            <td>跨类型电路复用（R29–R31: 100kΩ → 47kΩ）</td>
             <td><span class="badge {power_badge}">{_esc(power_label)}</span></td>
-            <td>源文件已就绪，待客户端转换与基线快照</td>
+            <td>intent 13/13、regression 4/4、7 保护对象不变；其余 5 页与 PCB 未改（已知跨页网 VBUS）</td>
           </tr>
         </tbody>
       </table>

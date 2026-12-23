@@ -1,0 +1,49 @@
+{
+  "operations": [
+    {
+      "seq": 1,
+      "op": "set_property",
+      "ref": "R29",
+      "properties": { "Value": "47kΩ" }
+    },
+    {
+      "seq": 2,
+      "op": "set_property",
+      "ref": "R30",
+      "properties": { "Value": "47kΩ" }
+    },
+    {
+      "seq": 3,
+      "op": "set_property",
+      "ref": "R31",
+      "properties": { "Value": "47kΩ" }
+    }
+  ],
+  "protectedObjects": [
+    { "kind": "footprint", "ref": "DC1" },
+    { "kind": "footprint", "ref": "U8" },
+    { "kind": "footprint", "ref": "Q1" },
+    { "kind": "footprint", "ref": "Q2" },
+    { "kind": "footprint", "ref": "Q3" },
+    { "kind": "footprint", "ref": "U2" },
+    { "kind": "footprint", "ref": "U22" }
+  ],
+  "blockUpdates": [],
+  "postconditions": [
+    {
+      "type": "bom_delta",
+      "expect": { "add": 0, "remove": 0, "replace": 0 }
+    },
+    { "type": "intent_pass" },
+    { "type": "regression_pass" },
+    { "type": "protected_unchanged" },
+    {
+      "type": "diff_allowlist",
+      "allow": [
+        { "ref": "R29" },
+        { "ref": "R30" },
+        { "ref": "R31" }
+      ]
+    }
+  ]
+}
