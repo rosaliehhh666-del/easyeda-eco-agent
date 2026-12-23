@@ -35,6 +35,8 @@ CASE_FILES = [
     "verify_negative.py",
     "verify_rollback.py",
     "freeze_baseline.py",
+    "run_llm.py",
+    "request-llm.md",
 ]
 
 

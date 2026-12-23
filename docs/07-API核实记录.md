@@ -1128,3 +1128,46 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   - 回滚：`verify_rollback.py --inject readback_mismatch` → PASS（45s）：exit 1 / `E_READBACK_MISMATCH` / `rolledBack=true` / `filesRestored=6` / `matchesBackup=true` / `restoredRawHash == baseline.raw 907b8c3b…`。
   - 桥接：`cloud_bridge.py --source <LOCAL_PCB_DIR>/AD131M04.epro2 --out-dir .eir_tmp/bridge-test` → `BRIDGE PASS`（6 文件，`cloudWriteBack=false`）；`--validate-only --project-dir .eir_tmp/real-boards/AD131M04` → PASS。
   - 单测：**302 passed, 10 subtests passed**。
+
+---
+
+## API-34 · 第二块真实板 POWER（6 页电源保护板）：`.epro2` 分片桥接转换 + 跨类型属性改版（2026-12-23）
+
+**① 工程与转换**：`<LOCAL_PCB_DIR>/POWER.epro2`（6 页原理图 + PCB）经 `scripts/cloud_bridge.py`（分片 base64 上传，避免单次 invoke 过大）转换为本地 `.eprj3`（10 个文件，`cloudWriteBack=false`，清单 `.eir_tmp/real-boards/POWER.bridge-manifest.json`）。目标页 `Schematic1 / 输入保护`：23 器件 / 64 引脚 / 13 网络。
+
+**② 案例与改版**：`cases/real-power/`（`blocks.yaml` / `tests.yaml` / `spec.json` / `expected_changes.yaml` / `run.py`）。需求：三路防反接栅极下拉电阻 `R29/R30/R31` 由 `100kΩ` 统一改为 `47kΩ`；保护 `DC1/U8/Q1–Q3/U2/U22` 共 7 个封装不变。
+
+**③ 实跑（`.eir_tmp/real-power-out/`，约 2m12s）**：`tx=COMMITTED`、`degraded=[]`、`expected_changes=MATCH`、`verify=PASS`：
+- `intent 13/13`、`regression 4/4`、`protected 7/7`、`diff PASS`、`trace 3/3`；
+- `global`：仅已知基线跨页网络 `VBUS`（`["F3.1"]`）触发 `single_endpoint_net`（与本次改版无关），其余 `power_ground_short` / `reference_unique` / `net_name_conflict` 全 PASS；
+- `bomDelta add=0/remove=0/replace=0`、`changed=[R29,R30,R31 (value)]`；文件差异仅 `POWER.eprj3` + `sch/Schematic1/输入保护.esch2`，其余 5 张原理图页与 `pcb/PCB1.epcb2` 未触碰；
+- 四哈希：`raw` `679300f6…→94b07ba5…`、`semantic` `87c28dd9…→721f5db4…`、`intent` `cbd08a5c…` 不变；
+- 耗时（`timings.json`）：snapshot 26.8s / plan 0.3s / apply 79.4s / verify 25.5s。
+
+---
+
+## API-35 · 真实模型端到端驱动真实板：DeepSeek 与 GLM 各 2 轮有界自修复 PASS（2026-12-23）
+
+**① 脚本**：`cases/real-ad131m04/run_llm.py` + `request-llm.md`（**不使用 `spec.json`**，直接调用 `python -m eir.llm_provider`，`src/eir/` 零改动）；流程 snapshot → 真实 LLM（失败回喂引擎错误/字段提示，上限 3 轮）→ 白名单校验 → apply → verify --trace → expected_changes 比对。
+
+**② DeepSeek（`deepseek-chat`，provider 默认；`.eir_tmp/real-ad131m04-llm-ds/`）**：
+- 2 轮收敛：r1 17.6s 模型写 `protectedObjects[0].kind:"component"` → 被 schema 拦截（`E_CHANGESET_INVALID`）；r2 3.0s 修正为 `kind:"footprint"` 并产出精确 6 条 `set_property`（R9–R14 → 22Ω）与 8 项保护对象；
+- `tx=COMMITTED`、`verify=PASS`（intent 11/11、regression 5/5、global 4/4、protected 8/8、diff PASS、trace 3/3）、`degraded=[]`、`expected_changes=MATCH`、`bomDelta 0/0/0 changed=6`、无网络增删；
+- 耗时：snapshot 22.8s / planLlm 20.7s / apply 71.2s / verify 20.4s（约 2m15s）。
+
+**③ GLM（`glm-5.3-flash`；`.eir_tmp/real-ad131m04-llm-glm/`）**：
+- 首次尝试遇 `WinError 10054` 网络瞬断（非脚本/schema 问题）；网络恢复后重跑成功；
+- 2 轮收敛：r1 94.7s `protectedObjects` 为空 → 被规划白名单拦截（`WHITELIST_FAIL`）；r2 112.1s 补齐 8 项保护对象 + 6 条 `set_property`；
+- `tx=COMMITTED`、`verify=PASS`（六段全绿，protected 8/8）、`degraded=[]`、`expected_changes=MATCH`；
+- 耗时：snapshot 25.1s / planLlm 206.8s / apply 87.8s / verify 23.5s（约 5m43s）。
+
+**④ 口径**：自修复为「引擎错误 + 字段提示驱动的有界重试（上限 3 轮）」，不是纯自主推理；`llm_meta.json` 中 DeepSeek 记为 `(provider default)`，实际默认模型为 `deepseek-chat`（与矩阵 `deepseek-v4-pro` 区分）。
+
+---
+
+## API-36 · 错误改版拦截演示（5/5）+ 指标采集与静态看板（2026-12-23）
+
+- `cases/real-ad131m04/demo_interception.py`（在临时副本上运行，原工程/`src/eir/` 不改）：5 类 AI 错误操作 → **5/5 全部拦截**，输出 `.eir_tmp/interception-demo/report.json|md`：
+  - S1 误改 R17 → 白名单拦截（`offline-plan-gate`）；S2 意外改 J5 封装 → `protected=FAIL`；S3 断开 R15.1 时钟 → `RG-CLOCK` FAIL；S4 写入后 readback_mismatch → 自动回滚（`restoredRawHash == baseline.raw`）；S5 基线被外部改动（+1 字节）→ `E_BASELINE_DRIFT` 零写入。
+- `scripts/benchmark_metrics.py` → `docs/metrics.json`（selftest / matrix / realBoards / interceptionDemo / realLlm；缺失项如实 `null`/`PENDING`，不编造）；`scripts/build_dashboard.py` → `docs/dashboard.html` 自包含静态看板。
+- 当前状态：AD131M04（候选 A/B、真实 LLM 两家）、POWER、回滚、拦截演示、矩阵 2 家均已入看板；未完成项（第三家模型 bonus 等）如实显示 PENDING。

@@ -1,7 +1,7 @@
 {
   "schema": "baseline-manifest/v1",
   "case": "real-ad131m04",
-  "frozenAt": "2026-12-22T17:27:56+00:00",
+  "frozenAt": "2026-12-23T05:59:04+00:00",
   "eirVersion": "0.4.0",
   "clientVersion": "4.1.128",
   "boardCommittedToGit": false,
@@ -104,6 +104,8 @@
     "run.py": "sha256:8eba37011e779d3fd21e75026d8cf36521866912eb4579632bacb31a8d772821",
     "verify_negative.py": "sha256:0afe4724853767efe56b8d0cd8bae97b28e9a20639936d0ddcb100125ac99356",
     "verify_rollback.py": "sha256:2d2e08e2383203264dcea1b1f542b566d2390ddaf547b91f03c389a6c2ad4fa6",
-    "freeze_baseline.py": "sha256:7d18975e7412f149e9a3a6e9dcf1d66d6fd3ab24ce166e45ad5dd836b18baf66"
+    "freeze_baseline.py": "sha256:e6246c94504bcbceac972835f4070695621090a89a3cb2d47e17c2321c53cdb5",
+    "run_llm.py": "sha256:965afebd0007c5a38b8d53e8f1249bd1a097eea7b1ac9f24e4878b9a120da718",
+    "request-llm.md": "sha256:2baf79d488d2429b12e029dbd5122f64bd9b7f8e33be8be7cfdf02ba1b7ebb18"
   }
 }

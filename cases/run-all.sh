@@ -5,8 +5,10 @@
 # Notes:
 #   - every case runs on a throwaway copy; the repo baseline is never modified;
 #   - full run takes roughly 20 minutes on the current client (headless open ~20-30 s);
-#   - not scripted yet (reported as SKIP in docs): `eir export`, `selftest`,
-#     real multi-model cells (M4).
+#   - real-board cases (AD131M04 / POWER) run only when their local `.eprj3` exists under
+#     `.eir_tmp/real-boards/`; otherwise they print SKIP (boards are not committed);
+#   - `eir export`, `selftest` and real multi-model matrix are documented in README (`--with-matrix`
+#     uses the offline reference provider; real model cells run via `eir matrix --providers <local>`).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -58,6 +60,18 @@ step fault        python cases/fault/run.py
 step anomalies    python cases/anomalies/run.py
 step e2           python cases/e2-unresolvable/run.py
 step golden       python cases/golden/run.py
+
+# Real-board cases (optional: need locally converted boards under .eir_tmp/real-boards/)
+if [ -d .eir_tmp/real-boards/AD131M04 ]; then
+  step real-ad131m04 python cases/real-ad131m04/run.py --candidate b
+else
+  echo "RB  real-ad131m04      SKIP  (local board not found: .eir_tmp/real-boards/AD131M04)"
+fi
+if [ -d .eir_tmp/real-boards/POWER ]; then
+  step real-power   python cases/real-power/run.py
+else
+  echo "RB  real-power         SKIP  (local board not found: .eir_tmp/real-boards/POWER)"
+fi
 
 if [ "$WITH_MATRIX" -eq 1 ]; then
   MATRIX_OUT="${OUT:+$OUT/matrix}"
