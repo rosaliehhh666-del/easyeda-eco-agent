@@ -16,7 +16,7 @@
 3. **改坏能恢复**：任一步失败自动回滚，回滚后工程与原始文件逐字节一致；
 4. **全程可复现**：改动记录可离线重放，评委**不需要模型或 API Key**。
 
-**实测（都能点进证据）**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 家真实大模型端到端改真实板 PASS（DeepSeek / GLM）· 36/36 验收自检 · 302 项单元测试 · 5/5 故意犯错全部被拦截 · 回滚后哈希一致。
+**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· 36/36 验收自检 · 302 项单元测试 · 5/5 故意犯错全部被拦截 · 回滚后哈希一致。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
 
 > **术语一句话版（正文仍用精确术语，这里给评委/新读者）**：**变更单（changeset）**= 给编辑器的改动清单；**blocks / 意图断言**= 你声明的「哪些器件属于哪块电路、必须满足什么条件」；**四哈希**= 原始文件 / 电路连接 / 设计意图 / 受保护对象的 4 个指纹；**三证**= 读回、落盘哈希、独立网表三重验证；**回滚**= 失败自动恢复原样；**selftest**= 把验收表逐条真跑一遍。
 
@@ -25,8 +25,8 @@
 | 验收项 | 结果 | 证据 |
 |---|---|---|
 | 单元测试 | **302 passed** | `uv run python -m unittest discover -s tests` |
-| 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、**真实板 AD131M04**（50 器件，SPI 串阻 R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护（8/8），tx `COMMITTED` / verify 6/6 PASS）、**第二块真实板 POWER**（6 页电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7、tx `COMMITTED`）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…35；一键 `bash cases/run-all.sh`（真实板本地无工程时自动 SKIP） |
-| **真实模型端到端改真实板** | **DeepSeek `deepseek-chat` 与智谱 `glm-5.3-flash` 均 2 轮有界自修复 PASS**（`cases/real-ad131m04/run_llm.py`，**不使用 spec.json**，仅 `eir-llm-provider` → 白名单/断言/verify）：intent 11/11、regression 5/5、protected 8/8、`bomDelta changed=6`、`expected_changes=MATCH`；`src/eir/` 零改动 | `docs/07` API-35；`docs/13` §10 |
+| 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、**真实板 AD131M04**（50 器件，SPI 串阻 R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护（8/8），tx `COMMITTED` / verify 6/6 PASS）、**第二块真实板 POWER**（6 页电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7、tx `COMMITTED`）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…37；一键 `bash cases/run-all.sh`（真实板本地无工程时自动 SKIP） |
+| **真实模型端到端改真实板（跨板）** | **2 块真实板 × 2 家真实模型 = 4 次 PASS**（`run_llm.py`，**均不使用 spec.json**，仅 `eir-llm-provider` → 白名单/断言/verify；`src/eir/` 零改动）：`AD131M04`（DeepSeek `deepseek-chat`、GLM `glm-5.3-flash`：各 2 轮有界自修复，六段全绿，intent 11/11、regression 5/5、protected 8/8、`bomDelta changed=6`）；`POWER`（DeepSeek、GLM 各 2 轮，`tx=COMMITTED`、`expected_changes=MATCH`、intent 13/13、regression 4/4、protected 7/7、`bomDelta changed=3`；`global` 仅基线既有跨页 `VBUS` 告警） | `docs/07` API-35/37；`docs/13` §10、§10.1 |
 | **多模型矩阵（M1 底线 ≥2 家）** | **2/2 家全部案例 PASS：`deepseek-v4-pro@2026-12`（DeepSeek 官方）+ `glm-5.3-flash@2026-12`（智谱官方）**，`providersPassedAllCases` 含两家、`baselineMet=true`；T1 判据按提交事务的**实际工程差异**（BOM `+2/-0`）判定需求被真正满足——no-op changeset 无法通过 | 逐格日志（命令/版本/耗时/退出码）+ `docs/07` API-30/31 |
 | 事务安全 | 回滚逐字节一致、回滚失败独立终态（exit 4）、三证（读回/哈希/独立网表）齐备、降级零静默 | API-18/20/24 |
 | 模型接入方式 | `eir-llm-provider` 命令适配器（`deepseek`/`glm`/`openai`/`anthropic`/`siliconflow`/`generic` 可插拔），凭据仅环境变量注入；模型只产出变更单，**引擎是唯一裁判** | API-27/28 |
@@ -359,6 +359,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] 真实项目改版（AD131M04，12/22，API-33）：`cases/real-ad131m04/`（50 器件 / 136 引脚 / 35 网络，R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护 8/8；加固后 5 块 11 断言 + 5 回归 + 4 项故障注入负向测试 4/4 捕获 + 白名单强制校验 + 回滚与桥接实测），实跑 `tx=COMMITTED`、`verify=PASS`（intent 11/11、regression 5/5、protected 8/8、trace 3/3、`degraded=[]`），详见 `docs/13` §8
 - [x] 第二块真实板 POWER（12/23，API-34）：6 页原理图电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7，`expected_changes=MATCH`，详见 `docs/13` §9
 - [x] 真实模型端到端改真实板（12/23，API-35）：DeepSeek（`deepseek-chat`）与智谱（`glm-5.3-flash`）均 2 轮有界自修复 PASS，全程无 `spec.json`、`src/eir/` 零改动，详见 `docs/13` §10
+- [x] 真实模型跨板复用 POWER（12/23，API-37）：`cases/real-power/run_llm.py` 跑 DeepSeek 与 GLM 各 2 轮有界自修复 PASS（`tx=COMMITTED`、`expected_changes=MATCH`、protected 7/7；global 仅基线既有跨页 VBUS 告警），详见 `docs/13` §10.1
 - [x] 5 类 AI 错误拦截演示（5/5）+ 指标/静态看板（12/23，API-36）：`demo_interception.py`、`benchmark_metrics.py`、`build_dashboard.py`，详见 `docs/13` §11
 - [ ] 演示视频（M4）：本地终稿 `easyeda-eco-agent-demo-v2.mp4`（3:33，配音+字幕）已生成并备份；**待上传 B 站后回填链接**
 - [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）

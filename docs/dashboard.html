@@ -86,7 +86,7 @@
   <div class="wrap">
     <header>
       <h1>AI 驱动的 EDA 安全改版系统</h1>
-      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-23 05:48 UTC（全部取自实测 JSON，未完成项如实标注）</p>
+      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-23 06:37 UTC（全部取自实测 JSON，未完成项如实标注）</p>
     </header>
 
     <div class="grid">
@@ -131,6 +131,12 @@
           <div class="card-label">错误改版拦截演示</div>
           <div class="card-value">5/5</div>
           <div class="card-note">白名单/保护/回归/回滚/漂移 5 场景</div>
+        </a>
+
+        <a class="card" href="docs/13-验收汇总.md">
+          <div class="card-label">真实模型端到端</div>
+          <div class="card-value">4 / 4 次 PASS</div>
+          <div class="card-note">AD131M04×2 + POWER×2（两家模型，均无 spec.json）</div>
         </a>
 
         <a class="card" href="docs/13-验收汇总.md">
@@ -210,6 +216,18 @@
             <td>跨类型电路复用（R29–R31: 100kΩ → 47kΩ）</td>
             <td><span class="badge pass">PASS</span></td>
             <td>intent 13/13、regression 4/4、7 保护对象不变；其余 5 页与 PCB 未改（已知跨页网 VBUS）</td>
+          </tr>
+          <tr>
+            <td>POWER（电源板 · 输入保护页）</td>
+            <td>真实 LLM 端到端（DeepSeek `deepseek-chat`，无 spec.json）</td>
+            <td><span class="badge pass">PASS</span></td>
+            <td>2 轮有界自修复；tx=COMMITTED；7 保护对象未变；global 仅基线跨页 VBUS 告警</td>
+          </tr>
+          <tr>
+            <td>POWER（电源板 · 输入保护页）</td>
+            <td>真实 LLM 端到端（GLM `glm-5.3-flash`，无 spec.json）</td>
+            <td><span class="badge pass">PASS</span></td>
+            <td>2 轮有界自修复；tx=COMMITTED；7 保护对象未变；global 仅基线跨页 VBUS 告警</td>
           </tr>
         </tbody>
       </table>

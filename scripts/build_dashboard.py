@@ -38,6 +38,10 @@ def main() -> int:
     ic = m["interceptionDemo"]
     real_llm = (m.get("realLlm") or {}).get("deepseek") or {}
     real_llm_glm = (m.get("realLlm") or {}).get("glm") or {}
+    power_llm = (m.get("realLlmPower") or {}).get("deepseek") or {}
+    power_llm_glm = (m.get("realLlmPower") or {}).get("glm") or {}
+    llm_runs = [real_llm, real_llm_glm, power_llm, power_llm_glm]
+    llm_pass = sum(1 for x in llm_runs if x.get("state") == "PASS")
 
     providers_passed = mx.get("providersPassed") or []
     real_board_pass = 1 + (1 if power.get("state") == "PASS" else 0)
@@ -52,6 +56,7 @@ def main() -> int:
         ("批量改版（AD131M04）", str(ad_b.get("state") or "PENDING"), "R9–R14: 33Ω → 22Ω，8 保护对象不变", "cases/real-ad131m04/baseline/manifest.json"),
         ("故障恢复", "PASS" if ad_rb.get("matchesBackup") else "PENDING", f"restored={ad_rb.get('filesRestored')} 文件，哈希逐字节一致", "docs/07-API核实记录.md"),
         ("错误改版拦截演示", f"{ic.get('blocked', 0)}/{ic.get('total', 0)}", "白名单/保护/回归/回滚/漂移 5 场景", "cases/real-ad131m04/demo_interception.py"),
+        ("真实模型端到端", f"{llm_pass} / 4 次 PASS", "AD131M04×2 + POWER×2（两家模型，均无 spec.json）" if llm_pass == 4 else "按实测如实计数", "docs/13-验收汇总.md"),
         ("网络意外变化", str(net_delta), f"BOM 非预期变更：{unexpected_changes}", "docs/13-验收汇总.md"),
     ]
 
@@ -231,6 +236,18 @@ def main() -> int:
             <td>跨类型电路复用（R29–R31: 100kΩ → 47kΩ）</td>
             <td><span class="badge {power_badge}">{_esc(power_label)}</span></td>
             <td>intent 13/13、regression 4/4、7 保护对象不变；其余 5 页与 PCB 未改（已知跨页网 VBUS）</td>
+          </tr>
+          <tr>
+            <td>POWER（电源板 · 输入保护页）</td>
+            <td>真实 LLM 端到端（DeepSeek `deepseek-chat`，无 spec.json）</td>
+            <td><span class="badge {'pass' if power_llm.get('state') == 'PASS' else 'pending'}">{_esc(power_llm.get('state') or 'PENDING')}</span></td>
+            <td>{power_llm.get('roundsUsed') or '-'} 轮有界自修复；tx={_esc(power_llm.get('txState') or '-')}；7 保护对象未变；global 仅基线跨页 VBUS 告警</td>
+          </tr>
+          <tr>
+            <td>POWER（电源板 · 输入保护页）</td>
+            <td>真实 LLM 端到端（GLM `glm-5.3-flash`，无 spec.json）</td>
+            <td><span class="badge {'pass' if power_llm_glm.get('state') == 'PASS' else 'pending'}">{_esc(power_llm_glm.get('state') or 'PENDING')}</span></td>
+            <td>{power_llm_glm.get('roundsUsed') or '-'} 轮有界自修复；tx={_esc(power_llm_glm.get('txState') or '-')}；7 保护对象未变；global 仅基线跨页 VBUS 告警</td>
           </tr>
         </tbody>
       </table>

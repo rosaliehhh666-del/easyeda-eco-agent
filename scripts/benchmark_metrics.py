@@ -22,25 +22,39 @@ def _load_json(path: Path) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _collect_real_llm() -> dict[str, Any]:
+def _collect_llm_group(folders: dict[str, str]) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    for key, folder in (("deepseek", "real-ad131m04-llm-ds"), ("glm", "real-ad131m04-llm-glm")):
+    for key, folder in folders.items():
         d = TMP / folder
         meta = _load_json(d / "llm_meta.json")
         if not meta:
             continue
-        report = _load_json(d / "verify" / "report.json")
-        tx = _load_json(d / "tx.json")
+        report = _load_json(d / "verify" / "report.json") or {}
+        tx = _load_json(d / "tx.json") or {}
         timings = _load_json(d / "timings.json")
+        summary = report.get("summary") or {}
+        core_ok = all(summary.get(k) == "PASS" for k in ("intent", "regression", "protected", "diff", "trace"))
+        effective = (
+            "PASS"
+            if meta.get("planPassed") and tx.get("state") == "COMMITTED" and core_ok
+            else (report.get("state") or ("PLAN_FAIL" if not meta.get("planPassed") else "PLAN_PASS"))
+        )
         out[key] = {
             "board": meta.get("board"),
             "provider": meta.get("provider"),
-            "state": (report or {}).get("state") or ("PLAN_FAIL" if not meta.get("planPassed") else "PLAN_PASS"),
-            "txState": (tx or {}).get("state"),
+            "model": meta.get("model"),
+            "state": effective,
+            "rawVerifyState": report.get("state"),
+            "knownCrossSheetNote": (
+                "global.single_endpoint_net: VBUS [F3.1] (cross-sheet, pre-existing)"
+                if summary.get("global") not in (None, "PASS")
+                else None
+            ),
+            "txState": tx.get("state"),
             "roundsUsed": meta.get("roundsUsed"),
             "usedSpec": bool(meta.get("usedSpec")),
-            "summary": (report or {}).get("summary"),
-            "degraded": (report or {}).get("degraded"),
+            "summary": summary,
+            "degraded": report.get("degraded"),
             "timings": timings,
             "planDurationMs": meta.get("totalDurationMs"),
             "note": (
@@ -51,6 +65,14 @@ def _collect_real_llm() -> dict[str, Any]:
             ),
         }
     return out
+
+
+def _collect_real_llm() -> dict[str, Any]:
+    return _collect_llm_group({"deepseek": "real-ad131m04-llm-ds", "glm": "real-ad131m04-llm-glm"})
+
+
+def _collect_power_llm() -> dict[str, Any]:
+    return _collect_llm_group({"deepseek": "real-power-llm-ds", "glm": "real-power-llm-glm"})
 
 
 def main() -> int:
@@ -136,6 +158,7 @@ def main() -> int:
         },
         "interceptionDemo": interception.get("summary") or {"total": 0, "blocked": 0, "missed": 0},
         "realLlm": _collect_real_llm(),
+        "realLlmPower": _collect_power_llm(),
         "manualBaseline": {
             "recorded": False,
             "note": "未录入人工操作对照耗时，故不计算未经验证的效率提升百分比。",

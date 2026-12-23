@@ -1171,3 +1171,23 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   - S1 误改 R17 → 白名单拦截（`offline-plan-gate`）；S2 意外改 J5 封装 → `protected=FAIL`；S3 断开 R15.1 时钟 → `RG-CLOCK` FAIL；S4 写入后 readback_mismatch → 自动回滚（`restoredRawHash == baseline.raw`）；S5 基线被外部改动（+1 字节）→ `E_BASELINE_DRIFT` 零写入。
 - `scripts/benchmark_metrics.py` → `docs/metrics.json`（selftest / matrix / realBoards / interceptionDemo / realLlm；缺失项如实 `null`/`PENDING`，不编造）；`scripts/build_dashboard.py` → `docs/dashboard.html` 自包含静态看板。
 - 当前状态：AD131M04（候选 A/B、真实 LLM 两家）、POWER、回滚、拦截演示、矩阵 2 家均已入看板；未完成项（第三家模型 bonus 等）如实显示 PENDING。
+
+---
+
+## API-37 · 真实模型跨板复用：POWER（第二块真实板）× DeepSeek / GLM 各 2 轮有界自修复 PASS（2026-12-23）
+
+**① 脚本与方法**：`cases/real-power/run_llm.py`（复用 `cases/real-power/run.py` 的白名单 `check_plan` / 结局 `check_outcome`；复用 `run_llm.py` 的「snapshot → 真实 LLM（引擎错误+字段提示回喂、上限 3 轮）→ apply → verify --trace → expected_changes」流程；**不使用 `spec.json`**，`src/eir/` 零改动）。请求：`cases/real-power/request.md`（R29/R30/R31 `100kΩ → 47kΩ`，保护 `DC1/U8/Q1/Q2/Q3/U2/U22` 7 个封装）。
+
+**② DeepSeek（`deepseek-chat`，`.eir_tmp/real-power-llm-ds/`）**：
+- 2 轮收敛：r1 `21.3s` 写 `protectedObjects[0].kind:"component"` → `E_CHANGESET_INVALID`（unknown protected kind 'component'）；r2 `6.3s` 修正为 `kind:"footprint"` 并产出 3 条 `set_property`（`R29/R30/R31 Value → 47kΩ`）与 7 项保护对象。
+- `tx=COMMITTED`、`degraded=[]`、`expected_changes=MATCH`；`intent 13/13`、`regression 4/4`、`protected 7/7`、`diff PASS`、`trace 3/3`；`global` 3/4 —— 唯一 FAIL 为**基线既有**跨页网络 `VBUS`（端点 `["F3.1"]`，`single_endpoint_net`），与本次改版无关（与 spec 驱动 POWER 运行同口径；`run.py` 的 `check_outcome` 明确允许该已知告警）。
+- `bomDelta 0/0/0`、`changed=[R29,R30,R31 (value)]`、网络 `added=0/removed=0`；`intent`/`protected` 哈希不变，`raw 679300f6… → d9b0cb6b…`、`semantic 87c28dd9… → 721f5db4…`。
+- 实测耗时（`timings.json`）：snapshot 29.1s / planLlm 27.6s / apply 298.7s / verify 114.8s（约 7m50s，客户端当晚偏慢）。
+
+**③ GLM（`glm-5.3-flash`，`.eir_tmp/real-power-llm-glm/`）**：
+- 2 轮收敛：r1 `71.2s` 写 `preconditions[1].type:"component_exists"` → `E_CHANGESET_INVALID`（unknown precondition type）；r2 `35.9s` 修正并产出 3 条 `set_property` 与 7 项保护对象。
+- `tx=COMMITTED`、`degraded=[]`、`expected_changes=MATCH`；`intent 13/13`、`regression 4/4`、`protected 7/7`、`diff PASS`、`trace 3/3`；`global` 3/4（同上，仅已知跨页 `VBUS`）。
+- `bomDelta 0/0/0`、`changed=[R29,R30,R31 (value)]`、网络增删 0；`intent`/`protected` 哈希不变，`raw 679300f6… → 021eab9d…`、`semantic 87c28dd9… → 721f5db4…`。
+- 实测耗时：snapshot 20.8s / planLlm 107.1s / apply 292.2s / verify 66.2s（约 8m07s）。
+
+**④ 结论与口径**：两家真实模型在**第二块真实板**上分别 2 轮有界自修复 PASS（`usedSpec=false`），跨板复用成立；**POWER 的 `verify` 原始状态为 FAIL 仅因基线既有 `VBUS` 单端点全局规则**（非本次改版引入，spec 驱动运行亦同），文档按「核心五段 PASS + 已知 global 告警」如实表述，不写成六段全绿。`scripts/benchmark_metrics.py` 新增 `realLlmPower`、看板新增 POWER 两行。

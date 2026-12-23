@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-23T05:48:42+00:00",
+  "generatedAt": "2026-12-23T06:37:03+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "selftest": {
     "state": "PASS",
@@ -177,7 +177,10 @@
     "deepseek": {
       "board": "AD131M04",
       "provider": "deepseek",
+      "model": "(provider default)",
       "state": "PASS",
+      "rawVerifyState": "PASS",
+      "knownCrossSheetNote": null,
       "txState": "COMMITTED",
       "roundsUsed": 2,
       "usedSpec": false,
@@ -202,7 +205,10 @@
     "glm": {
       "board": "AD131M04",
       "provider": "glm",
+      "model": "glm-5.3-flash",
       "state": "PASS",
+      "rawVerifyState": "PASS",
+      "knownCrossSheetNote": null,
       "txState": "COMMITTED",
       "roundsUsed": 2,
       "usedSpec": false,
@@ -222,6 +228,64 @@
         "verifyMs": 23483.5
       },
       "planDurationMs": 206776.7,
+      "note": null
+    }
+  },
+  "realLlmPower": {
+    "deepseek": {
+      "board": "POWER",
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "state": "PASS",
+      "rawVerifyState": "FAIL",
+      "knownCrossSheetNote": "global.single_endpoint_net: VBUS [F3.1] (cross-sheet, pre-existing)",
+      "txState": "COMMITTED",
+      "roundsUsed": 2,
+      "usedSpec": false,
+      "summary": {
+        "intent": "PASS",
+        "regression": "PASS",
+        "global": "FAIL",
+        "protected": "PASS",
+        "diff": "PASS",
+        "trace": "PASS"
+      },
+      "degraded": [],
+      "timings": {
+        "snapshotMs": 29126.7,
+        "planLlmMs": 27605.9,
+        "applyMs": 298741.6,
+        "verifyMs": 114811.3
+      },
+      "planDurationMs": 27605.9,
+      "note": null
+    },
+    "glm": {
+      "board": "POWER",
+      "provider": "glm",
+      "model": "glm-5.3-flash",
+      "state": "PASS",
+      "rawVerifyState": "FAIL",
+      "knownCrossSheetNote": "global.single_endpoint_net: VBUS [F3.1] (cross-sheet, pre-existing)",
+      "txState": "COMMITTED",
+      "roundsUsed": 2,
+      "usedSpec": false,
+      "summary": {
+        "intent": "PASS",
+        "regression": "PASS",
+        "global": "FAIL",
+        "protected": "PASS",
+        "diff": "PASS",
+        "trace": "PASS"
+      },
+      "degraded": [],
+      "timings": {
+        "snapshotMs": 20794.2,
+        "planLlmMs": 107123.3,
+        "applyMs": 292181.7,
+        "verifyMs": 66185.0
+      },
+      "planDurationMs": 107123.3,
       "note": null
     }
   },
