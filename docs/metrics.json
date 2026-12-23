@@ -1,0 +1,138 @@
+{
+  "schema": "eco-metrics/v1",
+  "generatedAt": "2026-12-23T02:20:08+00:00",
+  "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
+  "selftest": {
+    "state": "PASS",
+    "summary": {
+      "total": 36,
+      "pass": 36,
+      "fail": 0,
+      "skip": 0
+    },
+    "totalDurationMs": 2330226
+  },
+  "matrix": {
+    "commit": "2c5da381657eecba3c27aac115e3dacf64dff164",
+    "baselineMet": true,
+    "bonusMet": false,
+    "providersPassed": [
+      "deepseek-v4-pro",
+      "glm-5.3-flash"
+    ],
+    "cells": [
+      {
+        "case": "T1-indicator",
+        "provider": "deepseek-v4-pro",
+        "state": "PASSED",
+        "passed": true,
+        "rounds": 1,
+        "totalDurationMs": 305174,
+        "aiPlanDurationMs": 51148
+      },
+      {
+        "case": "T1-indicator",
+        "provider": "glm-5.3-flash",
+        "state": "PASSED",
+        "passed": true,
+        "rounds": 1,
+        "totalDurationMs": 358572,
+        "aiPlanDurationMs": 58147
+      }
+    ]
+  },
+  "realBoards": {
+    "AD131M04": {
+      "candidateB": {
+        "state": "PASS",
+        "summary": {
+          "intent": "PASS",
+          "regression": "PASS",
+          "global": "PASS",
+          "protected": "PASS",
+          "diff": "PASS",
+          "trace": "PASS"
+        },
+        "bomDelta": {
+          "add": 0,
+          "remove": 0,
+          "replace": 0,
+          "changed": [
+            {
+              "ref": "R10",
+              "fields": [
+                "value"
+              ]
+            },
+            {
+              "ref": "R11",
+              "fields": [
+                "value"
+              ]
+            },
+            {
+              "ref": "R12",
+              "fields": [
+                "value"
+              ]
+            },
+            {
+              "ref": "R13",
+              "fields": [
+                "value"
+              ]
+            },
+            {
+              "ref": "R14",
+              "fields": [
+                "value"
+              ]
+            },
+            {
+              "ref": "R9",
+              "fields": [
+                "value"
+              ]
+            }
+          ],
+          "added": [],
+          "removed": []
+        },
+        "degraded": [],
+        "netsAdded": 0,
+        "netsRemoved": 0
+      },
+      "candidateA": {
+        "state": "PASS",
+        "summary": {
+          "intent": "PASS",
+          "regression": "PASS",
+          "global": "PASS",
+          "protected": "PASS",
+          "diff": "PASS",
+          "trace": "PASS"
+        },
+        "degraded": []
+      },
+      "rollback": {
+        "terminal": "rolled_back",
+        "rolledBack": true,
+        "filesRestored": 6,
+        "matchesBackup": true
+      }
+    },
+    "POWER": {
+      "state": "PENDING",
+      "summary": null
+    }
+  },
+  "interceptionDemo": {
+    "total": 5,
+    "blocked": 5,
+    "missed": 0
+  },
+  "manualBaseline": {
+    "recorded": false,
+    "note": "未录入人工操作对照耗时，故不计算未经验证的效率提升百分比。"
+  }
+}

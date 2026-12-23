@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Collect real engineering timing & outcome metrics from existing artifacts.
+
+Never fabricates numbers or unverified speedup percentages; leaves unavailable
+measurements explicitly null/pending.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+TMP = ROOT / ".eir_tmp"
+OUT_JSON = ROOT / "docs" / "metrics.json"
+
+
+def _load_json(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def main() -> int:
+    selftest = _load_json(TMP / "selftest-all.json") or {}
+    matrix = _load_json(TMP / "matrix-real" / "matrix.json") or {}
+    interception = _load_json(TMP / "interception-demo" / "report.json") or {}
+    rollback = _load_json(TMP / "real-ad131m04-rollback.json") or {}
+    ad_b = _load_json(TMP / "real-ad131m04-out-v3" / "verify" / "report.json") or _load_json(
+        TMP / "real-ad131m04-out-v2" / "verify" / "report.json"
+    ) or {}
+    ad_a = _load_json(TMP / "real-ad131m04-a-out-v2" / "verify" / "report.json") or _load_json(
+        TMP / "real-ad131m04-a-out" / "verify" / "report.json"
+    ) or {}
+    power = _load_json(TMP / "real-power-out" / "verify" / "report.json")
+
+    matrix_cells = []
+    for cell in matrix.get("cells", []):
+        p_calls = cell.get("providerCalls") or []
+        plan_ms = sum(c.get("durationMs", 0) for c in p_calls if isinstance(c.get("durationMs"), (int, float))) or None
+        matrix_cells.append({
+            "case": cell.get("case"),
+            "provider": cell.get("provider"),
+            "state": cell.get("state"),
+            "passed": cell.get("passed"),
+            "rounds": cell.get("rounds"),
+            "totalDurationMs": cell.get("durationMs"),
+            "aiPlanDurationMs": plan_ms,
+        })
+
+    rb_detail = (rollback.get("error") or {}).get("detail") or {}
+    rb_restore = rb_detail.get("restore") or {}
+
+    metrics = {
+        "schema": "eco-metrics/v1",
+        "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
+        "selftest": {
+            "state": selftest.get("state"),
+            "summary": selftest.get("summary"),
+            "totalDurationMs": selftest.get("durationMs"),
+        },
+        "matrix": {
+            "commit": matrix.get("commit"),
+            "baselineMet": (matrix.get("summary") or {}).get("baselineMet"),
+            "bonusMet": (matrix.get("summary") or {}).get("bonusMet"),
+            "providersPassed": (matrix.get("summary") or {}).get("providersPassedAllCases", []),
+            "cells": matrix_cells,
+        },
+        "realBoards": {
+            "AD131M04": {
+                "candidateB": {
+                    "state": ad_b.get("state"),
+                    "summary": ad_b.get("summary"),
+                    "bomDelta": ((ad_b.get("diff") or {}).get("electrical") or {}).get("bomDelta"),
+                    "degraded": ad_b.get("degraded", []),
+                    "netsAdded": len((((ad_b.get("diff") or {}).get("object") or {}).get("nets") or {}).get("added", [])),
+                    "netsRemoved": len((((ad_b.get("diff") or {}).get("object") or {}).get("nets") or {}).get("removed", [])),
+                },
+                "candidateA": {
+                    "state": ad_a.get("state"),
+                    "summary": ad_a.get("summary"),
+                    "degraded": ad_a.get("degraded", []),
+                },
+                "rollback": {
+                    "terminal": rb_detail.get("terminal"),
+                    "rolledBack": rb_detail.get("rolledBack"),
+                    "filesRestored": rb_restore.get("filesRestored"),
+                    "matchesBackup": rb_restore.get("matchesBackup"),
+                },
+            },
+            "POWER": {
+                "state": power.get("state") if power else "PENDING",
+                "summary": power.get("summary") if power else None,
+            },
+        },
+        "interceptionDemo": interception.get("summary") or {"total": 0, "blocked": 0, "missed": 0},
+        "manualBaseline": {
+            "recorded": False,
+            "note": "未录入人工操作对照耗时，故不计算未经验证的效率提升百分比。",
+        },
+    }
+
+    OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
+    OUT_JSON.write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"METRICS  wrote {OUT_JSON.relative_to(ROOT).as_posix()}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
