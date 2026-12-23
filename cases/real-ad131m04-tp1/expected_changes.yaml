@@ -1,0 +1,56 @@
+version: 1
+case: real-ad131m04-tp1
+changeset_id: CS-PCB-PROBE-TP1
+description: "在 3.3V_A 新增单针测试点 TP1；保留所有原有器件与网络"
+
+allowed_operations:
+  - op: ensure_component
+    ref: TP1
+    name: "5010"
+    accepted_libraryUuid: "0819f05c4eef4c71ace90d822a990e87"
+    accepted_device: "c6ef889fdc0048a5877eca52f91f3b9e"
+    accepted_properties: { Value: "TP" }
+  - op: ensure_connection
+    from: "TP1.1"
+    net: "3.3V_A"
+
+expected_deltas:
+  components_added: [TP1]
+  components_removed: []
+  components_changed: []
+  # Network identity hashes its pin endpoints. The 3.3V_A identity is therefore
+  # represented as one removed + one added net when TP1.1 joins the endpoint set.
+  nets_added: 1
+  nets_removed: 1
+  bom_added: 1
+  bom_removed: 0
+  bom_replaced: 0
+  intent_passed: 11
+  regression_passed: 5
+
+expected_component:
+  ref: TP1
+  manufacturerPart: "5010"
+  supplierPart: "C9900013362"
+  footprintName: Keystone5010
+  pin: "1"
+  net: "3.3V_A"
+
+unchanged_files:
+  - "pcb/PCB1.epcb2"
+  - "panel/Panel1.epan2"
+  - "sch/Schematic1/Schematic1.ecfg"
+
+protected_objects:
+  - { kind: footprint, ref: J5 }
+  - { kind: footprint, ref: SMA1 }
+  - { kind: footprint, ref: SMA2 }
+  - { kind: footprint, ref: SMA3 }
+  - { kind: footprint, ref: SMA4 }
+  - { kind: footprint, ref: U1 }
+  - { kind: footprint, ref: X1 }
+  - { kind: footprint, ref: L1 }
+
+block_updates:
+  - block: ADC_CORE
+    addMembers: [TP1]

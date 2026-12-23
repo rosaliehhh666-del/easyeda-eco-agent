@@ -51,7 +51,7 @@ def main() -> int:
     cards = [
         ("模型兼容性", f"{len(providers_passed)} / 3 家", "baselineMet=true；第 3 家待 Key" if len(providers_passed) == 2 else f"bonusMet={mx.get('bonusMet')}", "docs/13-验收汇总.md"),
         ("真实工程验证", f"{real_board_pass} / 2 块", "AD131M04 A/B PASS；POWER 待跑" if real_board_pass == 1 else "AD131M04 & POWER PASS", "docs/13-验收汇总.md"),
-        ("单元测试", "302 passed", "核心架构 src/eir/ 冻结", "docs/13-验收汇总.md"),
+        ("单元测试", "306 passed", "核心架构 src/eir/ 冻结", "docs/13-验收汇总.md"),
         ("自检场景", f"{st_sum.get('pass', 0)}/{st_sum.get('total', 36)}", f"状态：{m['selftest'].get('state')}", "docs/13-验收汇总.md"),
         ("批量改版（AD131M04）", str(ad_b.get("state") or "PENDING"), "R9–R14: 33Ω → 22Ω，8 保护对象不变", "cases/real-ad131m04/baseline/manifest.json"),
         ("故障恢复", "PASS" if ad_rb.get("matchesBackup") else "PENDING", f"restored={ad_rb.get('filesRestored')} 文件，哈希逐字节一致", "docs/07-API核实记录.md"),

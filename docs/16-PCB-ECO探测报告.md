@@ -82,6 +82,7 @@
   - `pcb-before-sync.json` / `pcb-after-reopen.json` / `pcb-after-restore.json`（PCB 器件与网表）
   - `pcb-sync-result.json`（`importChanges`/保存/TP1 轮询）、`compare-report.json`（规范化比对）、`restore-check.json`
   - 探测脚本：`pcb_read.py` / `pcb_capture.py` / `pcb_sync.py` / `compare.py`；`baseline-manifest.json` / `post-schematic-manifest.json`
+  - 正式原理图案例：[`cases/real-ad131m04-tp1/`](../cases/real-ad131m04-tp1/)；可用 `--planner spec` 离线复现 TP1 变更，也可用 `--planner llm` 执行模型计划→白名单→事务应用→`verify --trace`。案例不会执行 PCB `importChanges`，不应把它解释为 PCB 同步能力已正式支持。
 - 命令要点：
   ```text
   eir snapshot --project <副本> --blocks cases/real-ad131m04/blocks.yaml --out before.json

@@ -1210,3 +1210,14 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - **回滚**：apply 失败自动回滚（两次真实触发：`rolledBack=true`、`filesRestored=6`、`matchesBackup=true`、`restoredRawHash == 基线 raw 907b8c3b…`）；整副本恢复后 6/6 文件 SHA-256 等于基线，重开 PCB 为 50 器件、无 TP1。
 
 **④ 结论（按预设停止条件）**：ECO 同步 + 持久化 + 身份保持 + 回滚均成立，但「既有焊盘网络保持」不成立（32 个定位孔焊盘网络丢失）；**暂不实现/接入 `eir pcb-sync` 主链路**，记录为接口限制（未来需先加同步前后网表全量比对门禁/修复策略，且不纳入自动布局布线）。见 `docs/16`。
+
+---
+
+## API-39 · TP1 结构性案例正式化与真实模型端到端复跑（2026-12-23）
+
+- `cases/real-ad131m04-tp1/` 固化 `request.md`、离线 `spec.json`、`expected_changes.yaml` 与隔离副本执行器；共享 AD131M04 的功能块和回归套件。
+- **离线 spec**：`tx=COMMITTED`、`verify=PASS`；intent 11/11、regression 5/5、global 4/4、protected 8/8、diff PASS、trace PASS。
+- **真实模型**：DeepSeek `deepseek-chat`，`usedSpec=false`，首轮生成计划并通过白名单；随后执行 `apply`、`verify --trace`，`tx=COMMITTED`、六段全 PASS。应用后独立快照确认 `TP1` 的制造商料号 `5010`、供应商料号 `C9900013362`、footprint `Keystone5010`，且唯一引脚连接 `3.3V_A`。
+- 端点集合是网身份：`3.3V_A` 的旧身份变为新身份，净表 35 网络不变、端点 136→137；唯一端点差为 `TP1.1`。模型计划与实际变更均受精确白名单和 8 项 footprint 保护约束。
+- **PCB 同步仍不支持**：此正式案例不调用 `importChanges`。PCB-only 定位孔焊盘的 32 个 GND 网络丢失仍是停止条件，见 API-38 / `docs/16`。
+- 本次运行证据（本机 `.eir_tmp/real-ad131m04-tp1-llm-final-v3/`，不入库）：`llm_meta.json`、`changeset.json`、`tx.json`、`after.json`、`verify/report.json`。
