@@ -86,7 +86,7 @@
   <div class="wrap">
     <header>
       <h1>AI 驱动的 EDA 安全改版系统</h1>
-      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-23 05:27 UTC（全部取自实测 JSON，未完成项如实标注）</p>
+      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-23 05:48 UTC（全部取自实测 JSON，未完成项如实标注）</p>
     </header>
 
     <div class="grid">
@@ -195,9 +195,15 @@
           </tr>
           <tr>
             <td>AD131M04（50 器件 / 35 网络）</td>
-            <td>真实 LLM 端到端（DeepSeek，无 spec.json）</td>
+            <td>真实 LLM 端到端（DeepSeek `deepseek-chat`，无 spec.json）</td>
             <td><span class="badge pass">PASS</span></td>
-            <td>2 轮自修复；tx=COMMITTED；8 保护对象未变</td>
+            <td>2 轮有界自修复；tx=COMMITTED；8 保护对象未变</td>
+          </tr>
+          <tr>
+            <td>AD131M04（50 器件 / 35 网络）</td>
+            <td>真实 LLM 端到端（GLM `glm-5.3-flash`，无 spec.json）</td>
+            <td><span class="badge pass">PASS</span></td>
+            <td>2 轮有界自修复；tx=COMMITTED；8 保护对象未变</td>
           </tr>
           <tr>
             <td>POWER（电源板 · 输入保护页）</td>

@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-23T05:27:50+00:00",
+  "generatedAt": "2026-12-23T05:48:42+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "selftest": {
     "state": "PASS",
@@ -202,15 +202,27 @@
     "glm": {
       "board": "AD131M04",
       "provider": "glm",
-      "state": "PLAN_FAIL",
-      "txState": null,
-      "roundsUsed": 3,
+      "state": "PASS",
+      "txState": "COMMITTED",
+      "roundsUsed": 2,
       "usedSpec": false,
-      "summary": null,
-      "degraded": null,
-      "timings": null,
-      "planDurationMs": 25738.2,
-      "note": "网络层连接重置 (WinError 10054)"
+      "summary": {
+        "intent": "PASS",
+        "regression": "PASS",
+        "global": "PASS",
+        "protected": "PASS",
+        "diff": "PASS",
+        "trace": "PASS"
+      },
+      "degraded": [],
+      "timings": {
+        "snapshotMs": 25095.7,
+        "planLlmMs": 206776.7,
+        "applyMs": 87781.2,
+        "verifyMs": 23483.5
+      },
+      "planDurationMs": 206776.7,
+      "note": null
     }
   },
   "manualBaseline": {
