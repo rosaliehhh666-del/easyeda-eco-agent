@@ -48,7 +48,7 @@
 
 第 3 个问题是本项目与同类作品的分界点。**连上了不等于连对了**——LED 直连 3V3 也能通过所有几何检查，但少了限流电阻。
 
-本项目只做原理图域；只支持**本地文件夹 `.eprj3` 工程**；不做 PCB、不做从零生成。
+本项目只做原理图域；只支持**本地文件夹 `.eprj3` 工程**；不做 PCB、不做从零生成。（PCB-ECO 已做时间盒探测，结论见 [`docs/16-PCB-ECO探测报告.md`](docs/16-PCB-ECO探测报告.md)：`importChanges` 会清除 PCB-only 焊盘网络，暂不纳入主链路。）
 
 ## 核心机制：`changeset/v1` 闭环收敛
 
@@ -284,7 +284,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 ```
 easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/easyeda-eco-agent）
 ├── README.md · SKILL.md · pyproject.toml
-├── docs/                          # 00–15 设计、API 核实、验收汇总、视频脚本与桥接说明
+├── docs/                          # 00–16 设计、API 核实、验收汇总、视频脚本、桥接与 PCB-ECO 探测
 ├── src/eir/                       # CLI 与引擎（snapshot/plan/apply/verify/loop/matrix/selftest/llm_provider 等）
 ├── cases/                         # 可运行夹具（随仓库提交）
 │   ├── _baseline/                 # board/（.eprj3 文件夹工程）+ blocks.yaml + tests.yaml
@@ -309,7 +309,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/04-测试案例.md](docs/04-测试案例.md) | T1/T2/T3、I1–I6、N1、F1–F6、E1–E7、golden |
 | [docs/05-里程碑.md](docs/05-里程碑.md) | M0–M4 排期、决策门、commit 节奏 |
 | [docs/06-报名立项表填写.md](docs/06-报名立项表填写.md) | 报名资料（已提交，不改） |
-| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…32 逐条实测事实（屏障 BETA、导出走 invoke、本地文件夹工程写入/回滚、真实模型矩阵与 36/36 全量自检等） |
+| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…38 逐条实测事实（屏障 BETA、导出走 invoke、本地文件夹工程写入/回滚、真实模型矩阵与 36/36 全量自检、PCB-ECO 探测等） |
 | [docs/08-方案评审与合并.md](docs/08-方案评审与合并.md) | v0.4 合并纪要（采纳与裁剪项） |
 | [docs/09-总览与防跑偏.md](docs/09-总览与防跑偏.md) | 一页看清边界、现状与下一步 |
 | [docs/10-API-Key申请指引.md](docs/10-API-Key申请指引.md) | 智谱 / DeepSeek Key 申请与环境变量注入 |
@@ -318,6 +318,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/13-验收汇总.md](docs/13-验收汇总.md) | 验收判据 → 命令 → 证据的逐项映射 + 量化指标 |
 | [docs/14-演示视频分镜脚本.md](docs/14-演示视频分镜脚本.md) | 3 分钟演示视频分镜（镜头/命令/预期画面/录制注意） |
 | [docs/15-本地桥接说明.md](docs/15-本地桥接说明.md) | `.epro2 → 本地 .eprj3` 单向转换桥接（源哈希校验、官方导入接口、结构校验、转换清单） |
+| [docs/16-PCB-ECO探测报告.md](docs/16-PCB-ECO探测报告.md) | PCB-ECO 时间盒探测：`importChanges` 可用但会清除 PCB-only 焊盘网络，暂不纳入主链路（含完整实测与复现材料） |
 | [docs/dashboard.html](docs/dashboard.html) · [docs/metrics.json](docs/metrics.json) | 静态验收看板（由实测数据生成）与指标 JSON（缺失项如实 `null`/`PENDING`） |
 
 ## 开发状态

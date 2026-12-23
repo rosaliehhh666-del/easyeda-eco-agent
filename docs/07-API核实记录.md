@@ -1191,3 +1191,22 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - 实测耗时：snapshot 20.8s / planLlm 107.1s / apply 292.2s / verify 66.2s（约 8m07s）。
 
 **④ 结论与口径**：两家真实模型在**第二块真实板**上分别 2 轮有界自修复 PASS（`usedSpec=false`），跨板复用成立；**POWER 的 `verify` 原始状态为 FAIL 仅因基线既有 `VBUS` 单端点全局规则**（非本次改版引入，spec 驱动运行亦同），文档按「核心五段 PASS + 已知 global 告警」如实表述，不写成六段全绿。`scripts/benchmark_metrics.py` 新增 `realLlmPower`、看板新增 POWER 两行。
+
+---
+
+## API-38 · PCB-ECO 纵向探测（AD131M04 加测试点 TP1）：`importChanges` 可用但会清除 PCB-only 焊盘网络（2026-12-23）
+
+**① 目的与边界**：按 `docs/06` 的 V1 边界（仅原理图域），在临时副本上探测「原理图改版 → `PCB_Document.importChanges(undefined, true)` → 校验 → 落盘/回滚」能否安全加入可选能力；**不改 `src/eir/`、不改动现有验收证据**。完整报告见 `docs/16-PCB-ECO探测报告.md`。
+
+**② 原理图侧（副本，不触碰原工程）**：在 AD131M04 的 `3.3V_A` 上新增测试点 **TP1**（库器件 `5010`，封装 `TESTPOINT-TH_BD3.2`，单焊盘，归 `ADC_CORE`）。`eir apply` → `COMMITTED`（51 器件 / 137 引脚 / 35 网络，`degraded=[]`）；`eir verify --trace` → **六段全 PASS**（intent 11/11、regression 5/5、global 4/4、protected PASS、diff PASS、trace 3/3）。
+- 接口细节：`ensure_component` 身份回读需与库项 `Manufacturer Part` 对齐（`name="5010_C2906765"` 时 `E_READBACK_MISMATCH` 并自动回滚；`device` UUID + `name="5010"` 后 PASS）；连接小写网 `clk` 时 `sch_SourcePrimitiveWire.add` 返回 `CLK`，触发 `E_READBACK_MISMATCH`（`expected clk / actual CLK`）并回滚；改用 `3.3V_A` 完成探测。
+
+**③ PCB ECO 同步（`eda.pcb_Document.importChanges(undefined, true)`）**：
+- 返回 `true`（4.089s）；第 1 次轮询（+1s）即见 51 器件；TP1：`primitiveId=b721c2c0f8bc8a0f`、`uniqueId=gge83`、封装 `TESTPOINT-TH_BD3.2`、layer 1、坐标 `(-293.388, -874.9404)`、1 焊盘；`PCB_Document.save()` 返回 `true`；**重新开会话**读回一致（持久化成立）。
+- 文件变化（相对原理图改后）：仅 `AD131M04.eprj3` 与 `pcb/PCB1.epcb2`；`panel/*`、`sch/*` 未再变。
+- **原有对象保持**：原 50 器件的 `primitiveId`/`uniqueId`/封装/层/坐标/旋转/焊盘数 **0 差异**；PCB 网表条目 `Designator/Footprint/Unique ID/MPN/Supplier Part/Device/Name` **0 差异**。
+- **规范比对**：原理图 137 引脚 ↔ PCB 169 焊盘（= 137 + 32 个 PCB-only 定位孔焊盘）在共有 137 个引脚上**网络名不一致 = 0**；新增 `TP1.1 → 3.3V_A`。
+- **⚠️ 阻断发现**：`J1–J4` 为定位孔（封装 9 焊盘、原理图符号仅 1 引脚接 GND），同步后 `Jx.2–Jx.9` 的 **GND 网络被清空**（共 32 个既有焊盘网络丢失；`Jx.1` 仍 GND）。即 `importChanges` 会把 PCB-only 焊盘网络按原理图归一化。
+- **回滚**：apply 失败自动回滚（两次真实触发：`rolledBack=true`、`filesRestored=6`、`matchesBackup=true`、`restoredRawHash == 基线 raw 907b8c3b…`）；整副本恢复后 6/6 文件 SHA-256 等于基线，重开 PCB 为 50 器件、无 TP1。
+
+**④ 结论（按预设停止条件）**：ECO 同步 + 持久化 + 身份保持 + 回滚均成立，但「既有焊盘网络保持」不成立（32 个定位孔焊盘网络丢失）；**暂不实现/接入 `eir pcb-sync` 主链路**，记录为接口限制（未来需先加同步前后网表全量比对门禁/修复策略，且不纳入自动布局布线）。见 `docs/16`。
