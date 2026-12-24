@@ -152,6 +152,39 @@ uv run eir selftest --all --project cases/_baseline/board \
 
 预期：M1/M2/M3 从 SKIP 变为 PASS（`providersPassedAllCases` 含 ≥2 家）。
 
+### 3.5 一键导出三家 Key 到当前 shell（DeepSeek / 智谱 GLM / Moonshot Kimi）
+
+三家矩阵（`--min-providers 3`）要求同一进程里同时存在 `EIR_DEEPSEEK_API_KEY`、`EIR_GLM_API_KEY`、`EIR_MOONSHOT_API_KEY`。仓库提供三个入口（Key 只在内存环境变量里：不落盘、不回显、不打印明文）：
+
+**A. 一键加载并跑三家矩阵（任意终端，最省事，不受执行策略限制）**
+
+```bat
+scripts\run-matrix-three.cmd
+```
+
+行为：读取已保存的三家 Key（缺失的用隐藏输入补录）→ 校验三家齐全 → 执行 `uv run eir matrix --cases cases/ --providers providers.three.yaml --record --out .eir_tmp/matrix-kimi-three-20261224-r2 --min-providers 3`。可选参数：`-Persist`（补录的 Key 同时写入 Windows 用户级环境变量）、`-DryRun`（只加载并打印命令，不跑矩阵）、`-Out <dir>`。`.cmd` 内部只用一次性的 `-ExecutionPolicy Bypass` 启动子进程，所以本机 PowerShell 执行策略为 `Restricted` 时也能直接运行。
+
+**B. 只导出到当前 PowerShell 会话（之后在同一窗口手动跑命令）**
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass   # 仅当前窗口生效，关闭即失效
+. .\scripts\export-keys.ps1              # 读取用户级/系统级/当前进程；缺失的隐藏输入
+. .\scripts\export-keys.ps1 -Persist     # 缺失的输入后同时保存到用户级环境变量
+. .\scripts\export-keys.ps1 -CheckOnly   # 只报告哪家已就绪/缺失
+```
+
+**C. Git Bash**
+
+```bash
+source scripts/export-keys.sh            # 可加 --persist / --check / --no-prompt
+```
+
+两套脚本的共同约定：
+- 读取优先级：PowerShell 版为「用户级环境变量 → 系统级 → 当前进程」；Git Bash 版读取当前进程（新开的 Git Bash 会自动继承用户级变量），缺失则隐藏输入；`--persist` 会把补录的 Key 写入用户级环境变量。
+- 若当前会话值与用户级不一致，或值本身是占位符（如字面量 `$env:EIR_...`、含 `$`/空白），以有效值为准并给出 `[!!]` 提示；输出只含来源、掩码与长度（如 `[OK] EIR_GLM_API_KEY <- User f7e******Wzag (len=49)`）。
+- **只有点引用 / `source` 才会作用于当前窗口**：直接 `.\scripts\export-keys.ps1` 或 `bash scripts/export-keys.sh` 只影响子进程。
+- 跑完后逐格检查 `matrix.json` 的 `state` 与 `providerCalls[].stderrTail`：出现 `falling back to builtin offline template` 说明该 provider 没带 Key、走了离线模板，不计真实调用（`matrix` 现已判 `E_PROVIDER_FALLBACK`，见 `docs/07` API-41）。
+
 ---
 
 ## 4. 常见问题与避坑

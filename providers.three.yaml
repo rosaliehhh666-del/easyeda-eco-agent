@@ -1,0 +1,30 @@
+# 三家真实模型矩阵（DeepSeek + 智谱 GLM + Moonshot Kimi）。
+# 用法（与 providers.kimi.yaml 同一契约；凭据只走环境变量，绝不写入本文件）：
+#   . .\scripts\export-keys.ps1          # PowerShell：把三家 Key 导出到当前会话
+#   .\scripts\run-matrix-three.ps1       # PowerShell：一键导出并跑三家矩阵（--min-providers 3）
+#   source scripts/export-keys.sh        # Git Bash：同上导出
+# 对应环境变量：
+#   EIR_DEEPSEEK_API_KEY / EIR_GLM_API_KEY / EIR_MOONSHOT_API_KEY
+version: 1
+providers:
+  - id: deepseek-v4-pro
+    name: "DeepSeek V4 Pro (official)"
+    version: "deepseek-v4-pro@2026-12"
+    kind: model
+    type: command
+    command: ["eir-llm-provider", "--provider", "deepseek", "--model", "deepseek-v4-pro"]
+    timeoutSec: 600
+  - id: glm-5.3-flash
+    name: "Zhipu GLM-5.3 Flash (official)"
+    version: "glm-5.3-flash@2026-12"
+    kind: model
+    type: command
+    command: ["eir-llm-provider", "--provider", "glm", "--model", "glm-5.3-flash"]
+    timeoutSec: 600
+  - id: kimi-k3.1-pro
+    name: "Moonshot Kimi K3.1 Pro (official)"
+    version: "kimi-k3.1-pro@2026-12"
+    kind: model
+    type: command
+    command: ["eir-llm-provider", "--provider", "moonshot", "--model", "kimi-k3.1-pro"]
+    timeoutSec: 600
