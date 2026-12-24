@@ -1,0 +1,11 @@
+# Single-provider config for direct Moonshot Kimi API testing.
+# Keep API keys in EIR_MOONSHOT_API_KEY; never store them in this file.
+version: 1
+providers:
+  - id: kimi-k3.1-pro
+    name: "Moonshot Kimi K3.1 Pro (official)"
+    version: "kimi-k3.1-pro@2026-12"
+    kind: model
+    type: command
+    command: ["eir-llm-provider", "--provider", "moonshot", "--model", "kimi-k3.1-pro"]
+    timeoutSec: 600

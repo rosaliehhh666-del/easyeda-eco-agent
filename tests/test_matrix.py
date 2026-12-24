@@ -72,6 +72,19 @@ def _mock_provider_script(path: Path, behaviour: str = "ok") -> Path:
             """
         ),
         "no_output": "print('did nothing')\n",
+        "fallback": textwrap.dedent(
+            """\
+            import argparse, json, sys
+            p = argparse.ArgumentParser()
+            p.add_argument("--snapshot"); p.add_argument("--request-file"); p.add_argument("--diagnosis")
+            p.add_argument("--round", type=int); p.add_argument("--changeset-id"); p.add_argument("--out")
+            a = p.parse_args()
+            sys.stderr.write("[llm_provider] warning: no API key configured for provider 'moonshot'; "
+                             "falling back to builtin offline template (not a real model call)\\n")
+            doc = {"schema": "changeset/v1", "changesetId": a.changeset_id, "round": a.round, "request": "r"}
+            json.dump(doc, open(a.out, "w", encoding="utf-8"))
+            """
+        ),
         "bad_json": textwrap.dedent(
             """\
             import argparse
@@ -225,6 +238,7 @@ class ProviderPlanFnTest(unittest.TestCase):
             tmp = Path(tmp_name)
             for behaviour, code in (
                 ("fail", "E_PROVIDER_FAILED"),
+                ("fallback", "E_PROVIDER_FALLBACK"),
                 ("no_output", "E_PROVIDER_INVALID_OUTPUT"),
                 ("bad_json", "E_PROVIDER_INVALID_OUTPUT"),
             ):
@@ -239,6 +253,11 @@ class ProviderPlanFnTest(unittest.TestCase):
                     self.assertEqual(log[0]["exitCode"], 2)
                     self.assertIn("provider exploded", log[0]["stderr"])
                     self.assertEqual(ctx.exception.detail["exitCode"], 2)
+                if behaviour == "fallback":
+                    # exit 0 + valid changeset, but the provider admitted it used the offline template
+                    self.assertEqual(log[0]["exitCode"], 0)
+                    self.assertEqual(ctx.exception.detail["exitCode"], 0)
+                    self.assertIn("falling back to builtin offline template", ctx.exception.detail["stderrTail"])
 
             # timeout
             script = _mock_provider_script(tmp / "slow.py", "slow")
@@ -248,6 +267,26 @@ class ProviderPlanFnTest(unittest.TestCase):
                 plan_fn(snap, "req", round_no=1, changeset_id="CS-1")
             self.assertEqual(ctx.exception.code, "E_PROVIDER_TIMEOUT")
             self.assertTrue(log[0]["timedOut"])
+
+    def test_command_provider_template_fallback_is_rejected(self) -> None:
+        """A `kind: model` cell that quietly fell back to the offline template must not pass."""
+        snap = {"components": [], "pins": [], "nets": [], "hashes": {}, "project": {}}
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            script = _mock_provider_script(tmp / "fallback.py", "fallback")
+            log: list[dict] = []
+            plan_fn = matrix.make_provider_plan_fn(_command_provider(script), tmp / "work-fallback", log)
+            with self.assertRaises(errors.EirError) as ctx:
+                plan_fn(snap, "req", round_no=1, changeset_id="CS-1")
+            self.assertEqual(ctx.exception.code, "E_PROVIDER_FALLBACK")
+            self.assertEqual(log[0]["exitCode"], 0)  # exit 0 alone is not enough
+            self.assertIn("falling back to builtin offline template", ctx.exception.detail["stderrTail"])
+            # the guard is model-only: a reference-kind provider with the same output still passes
+            ref = _command_provider(script, id="ref-cmd", kind="reference")
+            log_ref: list[dict] = []
+            plan_ref = matrix.make_provider_plan_fn(ref, tmp / "work-ref", log_ref)
+            doc = plan_ref(snap, "req", round_no=1, changeset_id="CS-1")
+            self.assertEqual(doc["changesetId"], "CS-1")
 
 
 def _fake_snapshot() -> dict:

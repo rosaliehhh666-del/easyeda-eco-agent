@@ -45,6 +45,10 @@ SCHEMA = "matrix/v1"
 _CASE_MANIFEST_NAMES = ("matrix.yaml", "matrix.yml", "cases.yaml")
 _PROVIDER_TYPES = ("builtin-template", "command")
 _PROVIDER_KINDS = ("reference", "model")
+# Emitted by eir-llm-provider when a keyless real provider silently degrades to the
+# deterministic offline planner. A `kind: model` cell must never be counted as a
+# real-model pass on the strength of that fallback.
+_TEMPLATE_FALLBACK_SENTINEL = "falling back to builtin offline template"
 
 
 # ---------------------------------------------------------------------------
@@ -389,6 +393,14 @@ def make_provider_plan_fn(
             raise EirError(
                 "E_PROVIDER_FAILED",
                 f"provider {provider['id']} exited {exit_code} on round {round_no}",
+                exit_code=EXIT_FAIL,
+                detail={"round": round_no, "exitCode": exit_code, "stderrTail": stderr[-600:]},
+            )
+        if provider.get("kind") == "model" and _TEMPLATE_FALLBACK_SENTINEL in stderr:
+            raise EirError(
+                "E_PROVIDER_FALLBACK",
+                f"provider {provider['id']} fell back to the builtin offline template on round {round_no} "
+                f"(missing API key or credentials?); not a real model call",
                 exit_code=EXIT_FAIL,
                 detail={"round": round_no, "exitCode": exit_code, "stderrTail": stderr[-600:]},
             )

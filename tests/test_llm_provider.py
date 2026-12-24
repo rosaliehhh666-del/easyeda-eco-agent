@@ -70,6 +70,23 @@ class ProviderConfigTest(unittest.TestCase):
             self.assertEqual(cfg["api_key"], "k")
             self.assertEqual(cfg["base_url"], "http://x")
 
+    def test_moonshot_defaults(self):
+        with mock.patch.dict(os.environ, _env_without_eir(), clear=True):
+            cfg = llm._provider_config("moonshot")
+        self.assertEqual(cfg["base_url"], "https://api.moonshot.cn/v1")
+        self.assertIsNone(cfg["api_key"])
+        self.assertEqual(cfg["model"], "kimi-k3.1-pro")
+
+    def test_moonshot_env_override(self):
+        with mock.patch.dict(
+            os.environ,
+            _env_without_eir(EIR_MOONSHOT_API_KEY="k", EIR_MOONSHOT_BASE_URL="http://x"),
+            clear=True,
+        ):
+            cfg = llm._provider_config("moonshot")
+        self.assertEqual(cfg["api_key"], "k")
+        self.assertEqual(cfg["base_url"], "http://x")
+
     def test_generic_requires_env(self):
         with mock.patch.dict(os.environ, _env_without_eir(), clear=True):
             cfg = llm._provider_config("generic")
@@ -139,6 +156,27 @@ class PostOpenaiTest(unittest.TestCase):
             with mock.patch("urllib.request.urlopen", fake_urlopen):
                 llm._post_openai("http://x/v1", "k", "m", "s", "u")
         self.assertEqual(captured["payload"].get("max_tokens"), 8192)
+
+    def test_temperature_override(self):
+        captured: dict = {}
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode("utf-8")
+
+        def fake_urlopen(req, timeout=None):
+            captured["payload"] = json.loads(req.data.decode("utf-8"))
+            return _Resp()
+
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            llm._post_openai("http://x/v1", "k", "m", "s", "u", temperature=1.0)
+        self.assertEqual(captured["payload"].get("temperature"), 1.0)
 
     def test_retries_with_doubled_budget_on_length(self):
         calls: list = []
@@ -329,6 +367,37 @@ class MainTest(unittest.TestCase):
             code, out = self._run("deepseek", tmp, {"EIR_DEEPSEEK_API_KEY": "k"})
         self.assertEqual(code, 0)
         self.assertTrue(fake.called)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["changesetId"], "CS-T")
+
+    def test_moonshot_provider_with_key_calls_endpoint(self):
+        tmp = Path(tempfile.mkdtemp())
+        snap = _min_snapshot()
+        valid = {
+            "schema": "changeset/v1",
+            "changesetId": "CS-T",
+            "round": 1,
+            "request": "r",
+            "baseline": {
+                "projectId": "p",
+                "raw": snap["hashes"]["raw"],
+                "semantic": snap["hashes"]["semantic"],
+                "intent": snap["hashes"]["intent"],
+                "protected": snap["hashes"]["protected"],
+            },
+            "preconditions": [],
+            "operations": [{"seq": 1, "op": "set_property", "ref": "R1", "properties": {"Value": "2kΩ"}}],
+            "protectedObjects": [],
+            "blockUpdates": [],
+            "postconditions": [],
+        }
+        with mock.patch.object(llm, "_post_openai", return_value=json.dumps(valid)) as fake:
+            code, out = self._run("moonshot", tmp, {"EIR_MOONSHOT_API_KEY": "k"})
+        self.assertEqual(code, 0)
+        fake.assert_called_once()
+        self.assertEqual(fake.call_args.args[0], "https://api.moonshot.cn/v1")
+        self.assertEqual(fake.call_args.args[1], "k")
+        self.assertEqual(fake.call_args.args[2], "kimi-k3.1-pro")
+        self.assertEqual(fake.call_args.kwargs["temperature"], 1.0)
         self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["changesetId"], "CS-T")
 
 

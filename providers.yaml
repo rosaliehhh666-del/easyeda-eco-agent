@@ -13,6 +13,7 @@
 # 真实模型凭据只从环境变量注入（绝不硬编码）：
 #   deepseek  EIR_DEEPSEEK_API_KEY（默认 base https://api.deepseek.com/v1）
 #   glm       EIR_GLM_API_KEY      （默认 base https://open.bigmodel.cn/api/paas/v4）
+#   moonshot  EIR_MOONSHOT_API_KEY（默认 base https://api.moonshot.cn/v1）
 #   openai    EIR_OPENAI_API_KEY   （默认 base https://api.openai.com/v1）
 #   anthropic EIR_ANTHROPIC_API_KEY（默认 base https://api.anthropic.com）
 #   generic   EIR_LLM_API_KEY + EIR_LLM_BASE_URL + EIR_LLM_MODEL（任意 OpenAI 兼容端点）
@@ -43,4 +44,11 @@ providers:
   #   kind: model
   #   type: command
   #   command: ["eir-llm-provider", "--provider", "glm"]
+  #   timeoutSec: 600
+  # - id: kimi-k3.1-pro
+  #   name: "Moonshot Kimi K3.1 Pro (official)"
+  #   version: "kimi-k3.1-pro@2026-12"
+  #   kind: model
+  #   type: command
+  #   command: ["eir-llm-provider", "--provider", "moonshot", "--model", "kimi-k3.1-pro"]
   #   timeoutSec: 600

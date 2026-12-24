@@ -23,8 +23,8 @@ Two operating modes, selected by ``--provider``:
   the matrix / per-cell-log / M2 / M3 record chain end-to-end without any model
   call.  It is *not* a real model and must not be labelled ``kind: model``.
 
-* any real provider id (``deepseek`` / ``glm`` / ``openai`` / ``anthropic`` /
-  ``generic``) — call an OpenAI-compatible (or Anthropic Messages) endpoint and
+* any real provider id (``deepseek`` / ``glm`` / ``moonshot`` / ``openai`` /
+  ``anthropic`` / ``generic``) — call an OpenAI-compatible (or Anthropic Messages) endpoint and
   ask the model to emit a changeset/v1 JSON.  Credentials are read from the
   environment, never hard-coded (see :func:`_provider_config` for the exact
   variable names).  The returned document is still validated by ``eir`` before
@@ -35,6 +35,7 @@ requires them):
 
     deepseek  : EIR_DEEPSEEK_API_KEY, EIR_DEEPSEEK_BASE_URL (default https://api.deepseek.com/v1)
     glm       : EIR_GLM_API_KEY,      EIR_GLM_BASE_URL      (default https://open.bigmodel.cn/api/paas/v4)
+    moonshot  : EIR_MOONSHOT_API_KEY, EIR_MOONSHOT_BASE_URL (default https://api.moonshot.cn/v1)
     openai    : EIR_OPENAI_API_KEY,   EIR_OPENAI_BASE_URL   (default https://api.openai.com/v1)
     anthropic : EIR_ANTHROPIC_API_KEY (default https://api.anthropic.com)
     siliconflow: EIR_SILICONFLOW_API_KEY (default https://api.siliconflow.cn/v1; --model REQUIRED)
@@ -73,6 +74,7 @@ _DEFAULT_MAX_TOKENS = 8192
 _DEFAULT_BASE_URL = {
     "deepseek": "https://api.deepseek.com/v1",
     "glm": "https://open.bigmodel.cn/api/paas/v4",
+    "moonshot": "https://api.moonshot.cn/v1",
     "openai": "https://api.openai.com/v1",
     "anthropic": "https://api.anthropic.com",
     "siliconflow": "https://api.siliconflow.cn/v1",
@@ -83,6 +85,7 @@ _DEFAULT_BASE_URL = {
 _DEFAULT_MODEL = {
     "deepseek": "deepseek-chat",
     "glm": "glm-4.7-flash",
+    "moonshot": "kimi-k3.1-pro",
     "openai": "gpt-4o-mini",
     "anthropic": "claude-sonnet-4-5",
 }
@@ -99,6 +102,7 @@ def _provider_config(provider: str) -> dict[str, str | None]:
     key_env = {
         "deepseek": "EIR_DEEPSEEK_API_KEY",
         "glm": "EIR_GLM_API_KEY",
+        "moonshot": "EIR_MOONSHOT_API_KEY",
         "openai": "EIR_OPENAI_API_KEY",
         "anthropic": "EIR_ANTHROPIC_API_KEY",
         "siliconflow": "EIR_SILICONFLOW_API_KEY",
@@ -106,6 +110,7 @@ def _provider_config(provider: str) -> dict[str, str | None]:
     base_env = {
         "deepseek": "EIR_DEEPSEEK_BASE_URL",
         "glm": "EIR_GLM_BASE_URL",
+        "moonshot": "EIR_MOONSHOT_BASE_URL",
         "openai": "EIR_OPENAI_BASE_URL",
         "anthropic": "EIR_ANTHROPIC_BASE_URL",
         "siliconflow": "EIR_SILICONFLOW_BASE_URL",
@@ -229,7 +234,14 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
     )
 
 
-def _post_openai(base_url: str, api_key: str, model: str, system: str, user: str) -> str:
+def _post_openai(
+    base_url: str,
+    api_key: str,
+    model: str,
+    system: str,
+    user: str,
+    temperature: float = 0.2,
+) -> str:
     """Minimal OpenAI-compatible chat call using only the stdlib (no third-party deps).
 
     Reasoning models (DeepSeek v4 pro / glm-5.3-flash) spend tokens on hidden
@@ -250,7 +262,7 @@ def _post_openai(base_url: str, api_key: str, model: str, system: str, user: str
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
-        "temperature": 0.2,
+        "temperature": temperature,
         "stream": False,
         "max_tokens": max_tokens,
     }
@@ -377,7 +389,11 @@ def _plan_real(
     if provider == "anthropic":
         text = _post_anthropic(cfg["base_url"], cfg["api_key"], model_id, system, user)
     else:
-        text = _post_openai(cfg["base_url"], cfg["api_key"], model_id, system, user)
+        temperature = 1.0 if provider == "moonshot" else 0.2
+        text = _post_openai(
+            cfg["base_url"], cfg["api_key"], model_id, system, user,
+            temperature=temperature,
+        )
     return _extract_json(text)
 
 
@@ -437,7 +453,7 @@ def _normalize_model_doc(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="command provider adapter for eir matrix")
     parser.add_argument("--provider", default=os.environ.get("EIR_LLM_PROVIDER", "builtin"),
-                        help="builtin | deepseek | glm | openai | anthropic | siliconflow | generic")
+                        help="builtin | deepseek | glm | moonshot | openai | anthropic | siliconflow | generic")
     parser.add_argument("--model", help="override the default model id for the provider")
     # Contract args appended by the matrix runner:
     parser.add_argument("--snapshot", required=True)

@@ -16,7 +16,7 @@
 3. **改坏能恢复**：任一步失败自动回滚，回滚后工程与原始文件逐字节一致；
 4. **全程可复现**：改动记录可离线重放，评委**不需要模型或 API Key**。
 
-**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· AD131M04 新增 TP1 结构性案例（DeepSeek Chat 真实模型额外 1 次 PASS）· 36/36 验收自检 · 306 项单元测试 · 5/5 故意犯错全部被拦截 · 回滚后哈希一致。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
+**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· AD131M04 新增 TP1 结构性案例（DeepSeek Chat 真实模型额外 1 次 PASS）· 36/36 验收自检 · 当前工作区 **311 项单元测试**（冻结复现包为 306 项）· 5/5 故意犯错全部被拦截 · 回滚后哈希一致。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
 
 > **术语一句话版（正文仍用精确术语，这里给评委/新读者）**：**变更单（changeset）**= 给编辑器的改动清单；**blocks / 意图断言**= 你声明的「哪些器件属于哪块电路、必须满足什么条件」；**四哈希**= 原始文件 / 电路连接 / 设计意图 / 受保护对象的 4 个指纹；**三证**= 读回、落盘哈希、独立网表三重验证；**回滚**= 失败自动恢复原样；**selftest**= 把验收表逐条真跑一遍。
 
@@ -24,13 +24,14 @@
 
 | 验收项 | 结果 | 证据 |
 |---|---|---|
-| 单元测试 | **306 passed** | `uv run python -m unittest discover -s tests` |
+| 单元测试 | **当前工作区 311 passed**（冻结复现包 306 passed） | `uv run python -m unittest discover -s tests` |
 | 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、**真实板 AD131M04**（50 器件，SPI 串阻 R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护（8/8），tx `COMMITTED` / verify 6/6 PASS）、**第二块真实板 POWER**（6 页电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7、tx `COMMITTED`）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…37；一键 `bash cases/run-all.sh`（真实板本地无工程时自动 SKIP） |
 | **真实模型端到端改真实板（跨板）** | **2 块真实板 × 2 家真实模型 = 4 次 PASS**（`run_llm.py`，**均不使用 spec.json**，仅 `eir-llm-provider` → 白名单/断言/verify；`src/eir/` 零改动）：`AD131M04`（DeepSeek `deepseek-chat`、GLM `glm-5.3-flash`：各 2 轮有界自修复，六段全绿，intent 11/11、regression 5/5、protected 8/8、`bomDelta changed=6`）；`POWER`（DeepSeek、GLM 各 2 轮，`tx=COMMITTED`、`expected_changes=MATCH`、intent 13/13、regression 4/4、protected 7/7、`bomDelta changed=3`；`global` 仅基线既有跨页 `VBUS` 告警） | `docs/07` API-35/37；`docs/13` §10、§10.1 |
 | **真实结构性案例（AD131M04 TP1）** | 在 `3.3V_A` 新增测试点 TP1；真实模型 DeepSeek Chat 首轮计划通过白名单，`tx=COMMITTED`，verify 六段全 PASS（intent 11/11、regression 5/5、protected 8/8），应用后独立快照确认库器件和单针网络 | `cases/real-ad131m04-tp1/`；`docs/07` API-39；`docs/13` §12 |
-| **多模型矩阵（M1 底线 ≥2 家）** | **2/2 家全部案例 PASS：`deepseek-v4-pro@2026-12`（DeepSeek 官方）+ `glm-5.3-flash@2026-12`（智谱官方）**，`providersPassedAllCases` 含两家、`baselineMet=true`；T1 判据按提交事务的**实际工程差异**（BOM `+2/-0`）判定需求被真正满足——no-op changeset 无法通过 | 逐格日志（命令/版本/耗时/退出码）+ `docs/07` API-30/31 |
+| **多模型矩阵（M1）** | 历史矩阵在同一提交 `2c5da381`、同一 T1 样例下两家 2/2 PASS（`baselineMet=true`）；当前提交 `8d1720b` 的复测中 DeepSeek PASS、Kimi 独立 T1 矩阵 PASS，GLM 因服务端 HTTP 429（余额/资源包不足）失败。**三家同跑复核未通过**（`--min-providers 3`，`matrix-kimi-three-20261224`：`passed=2/failed=1`、`baselineMet=false`、`bonusMet=false`）：DeepSeek 真实 PASS；GLM 真实失败（HTTP 429 余额不足）；Kimi 该次未导出 `EIR_MOONSHOT_API_KEY`，两轮均回退离线模板（`stderrTail` 告警，非真实调用），其 `PASSED` 不计入。矩阵已新增 `E_PROVIDER_FALLBACK` 防护（`kind: model` 回退即判 INVALID） | `.eir_tmp/matrix-real/`（历史）、`.eir_tmp/matrix-review-20261224-v2/`（DeepSeek/GLM）、`.eir_tmp/matrix-kimi-20261224-temp1/` 与 `.eir_tmp/matrix-kimi-three-20261224/`；细节见 `docs/13` §4、§13 与 `docs/07` API-40/41 |
+| **Kimi 官方 API 接入** | Moonshot 官方 provider 的真实 T1 矩阵 **1/1 PASS**：一轮 `COMMITTED`，BOM `+2/-0/~0`；运行要求 `min-providers=1`，不单独代表 M1 两家底线达成。三家同跑 `matrix-kimi-three-20261224` 中该 provider 未导出 Key，两轮回退离线模板，不计为真实调用 | `providers.kimi.yaml`；`.eir_tmp/matrix-kimi-20261224-temp1/`；`docs/07` API-40/41 |
 | 事务安全 | 回滚逐字节一致、回滚失败独立终态（exit 4）、三证（读回/哈希/独立网表）齐备、降级零静默 | API-18/20/24 |
-| 模型接入方式 | `eir-llm-provider` 命令适配器（`deepseek`/`glm`/`openai`/`anthropic`/`siliconflow`/`generic` 可插拔），凭据仅环境变量注入；模型只产出变更单，**引擎是唯一裁判** | API-27/28 |
+| 模型接入方式 | `eir-llm-provider` 命令适配器（`deepseek`/`glm`/`moonshot`/`openai`/`anthropic`/`siliconflow`/`generic` 可插拔），凭据仅环境变量注入；模型只产出变更单，**引擎是唯一裁判** | API-27/28 |
 
 命令全集与案例预期见下文；进度明细见 [`docs/05-里程碑.md`](docs/05-里程碑.md)，API 逐条实测记录见 [`docs/07-API核实记录.md`](docs/07-API核实记录.md)。
 
@@ -291,7 +292,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 ```
 easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/easyeda-eco-agent）
 ├── README.md · SKILL.md · pyproject.toml
-├── docs/                          # 00–19 设计、API 核实、验收汇总、视频脚本、桥接、PCB-ECO 探测与评审材料
+├── docs/                          # 00–23 设计、API 核实、验收汇总、视频脚本、桥接、PCB-ECO 探测与评审材料
 ├── src/eir/                       # CLI 与引擎（snapshot/plan/apply/verify/loop/matrix/selftest/llm_provider 等）
 ├── cases/                         # 可运行夹具（随仓库提交）
 │   ├── _baseline/                 # board/（.eprj3 文件夹工程）+ blocks.yaml + tests.yaml
@@ -316,7 +317,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/04-测试案例.md](docs/04-测试案例.md) | T1/T2/T3、I1–I6、N1、F1–F6、E1–E7、golden |
 | [docs/05-里程碑.md](docs/05-里程碑.md) | M0–M4 排期、决策门、commit 节奏 |
 | [docs/06-报名立项表填写.md](docs/06-报名立项表填写.md) | 报名资料（已提交，不改） |
-| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…39 逐条实测事实（屏障 BETA、导出走 invoke、本地文件夹工程写入/回滚、真实模型矩阵与 36/36 全量自检、PCB-ECO 探测、TP1 结构性案例等） |
+| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…41 逐条实测事实（屏障 BETA、导出走 invoke、本地文件夹工程写入/回滚、真实模型矩阵与 36/36 全量自检、PCB-ECO 探测、TP1 结构性案例、Kimi provider 与三家同跑复核等） |
 | [docs/08-方案评审与合并.md](docs/08-方案评审与合并.md) | v0.4 合并纪要（采纳与裁剪项） |
 | [docs/09-总览与防跑偏.md](docs/09-总览与防跑偏.md) | 一页看清边界、现状与下一步 |
 | [docs/10-API-Key申请指引.md](docs/10-API-Key申请指引.md) | 智谱 / DeepSeek Key 申请与环境变量注入 |
@@ -352,7 +353,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] `eir verify` + `report.py`：六段检查（intent / regression / global / protected / diff / trace）、三态与 `critical SKIP → BLOCKED`、降级清单（静默降级 0）、四层差异、三证（`readback.json` / `hashes.json` / `netlist.diff.json`）、`report.json/md/html` + `junit.xml`；真实客户端实跑六段全 PASS（`docs/07` API-20）
 - [x] `eir golden`（G22）：真实客户端回环 16/16 器件原样写回，`semantic_hash`/`intent`/`protected` 不变、`raw_hash` 变化仅 `P1.esch2`；写回不完整或语义变化时自动按备份恢复并记 FAIL（`docs/07` API-21）
 - [x] `eir matrix`（M1–M3 机制）：provider 抽象（`builtin-template` 离线参考实现 + `command` 外部 LLM 适配器契约）、逐格隔离副本、`expect` 判定、`--record` 逐格日志（命令 / 模型版本 / 耗时 / 退出码）、`matrix.json/md/html`；`cases/matrix.yaml`（T1-indicator）+ `providers.yaml`（当前仅离线参考实现；真实多模型单元格留待 M4）（`docs/07` API-22）
-- [x] `eir.llm_provider` 命令适配器（M4 前置）：`python -m eir.llm_provider` + `eir-llm-provider` 入口，`builtin`/`deepseek`/`glm`/`openai`/`anthropic`/`generic` 可插拔，凭据仅环境变量注入，无 key 回退离线模板并告警；`command` provider × T1 离线实跑 PASS（`docs/07` API-27）
+- [x] `eir.llm_provider` 命令适配器（M4 前置）：`python -m eir.llm_provider` + `eir-llm-provider` 入口，`builtin`/`deepseek`/`glm`/`moonshot`/`openai`/`anthropic`/`generic` 可插拔，凭据仅环境变量注入，无 key 回退离线模板并告警；Kimi 官方 provider 配置、单测及真实 T1 矩阵均通过（`docs/07` API-40）；`matrix` 对 `kind: model` 回退离线模板判 `E_PROVIDER_FALLBACK`（`docs/07` API-41）
 - [x] M3 闭环收敛控制验收：E4 不收敛模板 + `cases/e4-no-converge/` 实跑（`rounds=3`、`E_NOT_CONVERGING`、`restored.raw_hash==before`）；`cases/g20-closure/` 实跑（r2 越界 `E_OUT_OF_CLOSURE` 零写入）；T1 loop+replay 复跑一致；`loop` 报告新增 `restored` 证据；单调性/同签名/闭包反例测试补齐（`docs/07` API-23）
 - [x] `eir diff` + `diff.py`：四层差异（component/net/display_only/protected）+ `minimality`（未触碰器件 uniqueId/primitiveId 与网络端点集合不变）+ `bom_delta`/`affected_refs_from_diff`；真实客户端实跑（R1 `value` 1k→2k，其余对象不变）
 - [x] `eir export` + `export.py`：真实 `sch_ManufactureData.getBomFile('csv')` 导出 + 解析，与 `postconditions.bom_delta` 比对，CSV 16 器件与快照一致；Gerber/STEP 明确 SKIP（PCB 域，V1 范围外）
@@ -369,7 +370,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] T1 闭环 + I1–I6 断言套件样本 + 基础故障注入（读回/落盘/回滚/外部修改；M1–M2 提前）
 - [x] 故障注入 F1–F6 全量脚本（含 F2 降级、F3 写前 BLOCKED、F4 前/后人工修改、F5 回滚失败 exit 4、F6 非法 op 零写入）与 E3/E5/E7 覆盖（`cases/fault/run.py`）
 - [x] 可选 T3 供电换型脚本（加分项，不计入完赛；已实跑 PASS，见上）
-- [x] 多模型矩阵真实模型单元格（M1 达成，12/22）：`deepseek-v4-pro` + `glm-5.3-flash` 2/2 全部 T1 PASS、`baselineMet=true`（`docs/07` API-30/31；判据 `bomDelta` 防 no-op，request 改「再增加一路」）
+- [x] 多模型矩阵真实模型单元格（历史 M1 达成，12/22）：`deepseek-v4-pro` + `glm-5.3-flash` 在 commit `2c5da381` 同一 T1 矩阵 2/2 PASS；当前 commit `8d1720b` 复测 DeepSeek PASS、Kimi 独立 T1 1/1 PASS，GLM 因 HTTP 429 额度不足未完成，因此当前 M1 ≥2 家底线仍未达成；三家同跑（`matrix-kimi-three-20261224`）未通过：GLM HTTP 429 余额不足、该次 Kimi 未带 Key 回退离线模板，`bonusMet=false`，矩阵已加 `E_PROVIDER_FALLBACK` 防护（`docs/07` API-41）。详见 `docs/13` §4；历史判据 `bomDelta` 防 no-op，request 改「再增加一路」。
 - [x] 全量验收自检 36/36 全绿（12/22，API-32）：`selftest --all` PASS 36 / FAIL 0 / SKIP 0，exit 0；判据→命令→证据逐项映射见 `docs/13-验收汇总.md`
 - [x] 真实项目改版（AD131M04，12/22，API-33）：`cases/real-ad131m04/`（50 器件 / 136 引脚 / 35 网络，R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护 8/8；加固后 5 块 11 断言 + 5 回归 + 4 项故障注入负向测试 4/4 捕获 + 白名单强制校验 + 回滚与桥接实测），实跑 `tx=COMMITTED`、`verify=PASS`（intent 11/11、regression 5/5、protected 8/8、trace 3/3、`degraded=[]`），详见 `docs/13` §8
 - [x] 第二块真实板 POWER（12/23，API-34）：6 页原理图电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7，`expected_changes=MATCH`，详见 `docs/13` §9

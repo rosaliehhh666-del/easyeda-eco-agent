@@ -1221,3 +1221,30 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - 端点集合是网身份：`3.3V_A` 的旧身份变为新身份，净表 35 网络不变、端点 136→137；唯一端点差为 `TP1.1`。模型计划与实际变更均受精确白名单和 8 项 footprint 保护约束。
 - **PCB 同步仍不支持**：此正式案例不调用 `importChanges`。PCB-only 定位孔焊盘的 32 个 GND 网络丢失仍是停止条件，见 API-38 / `docs/16`。
 - 本次运行证据（本机 `.eir_tmp/real-ad131m04-tp1-llm-final-v3/`，不入库）：`llm_meta.json`、`changeset.json`、`tx.json`、`after.json`、`verify/report.json`。
+
+---
+
+## API-40 · Kimi / Moonshot 官方 API provider 接入（2026-12-24）
+
+- 新增 `moonshot` provider：直连官方 OpenAI-compatible Chat Completions；默认 base URL `https://api.moonshot.cn/v1`、默认 model `kimi-k3.1-pro`，可用 `EIR_MOONSHOT_API_KEY` / `EIR_MOONSHOT_BASE_URL` 覆盖。官方入口：[Kimi API 快速开始](https://platform.kimi.com/docs/get-api-key)、[Chat Completions](https://platform.kimi.com/docs/api/chat)。
+- 增加独立矩阵配置 `providers.kimi.yaml` 和本地忽略文件 `providers.local.yaml` 项；密钥不写入配置文件。新增默认值、环境变量覆盖与 provider dispatch 单测。
+- **单测**：全量 **311 passed**（含 API-41 的矩阵回退防护测试）；YAML 配置解析通过。模拟 dispatch 确认 provider 使用官方 base URL、provider Key、model ID，以及 Moonshot 专用 `temperature=1`。
+- **真实 T1 矩阵**：修复 Moonshot 温度参数后，以 `providers.kimi.yaml` 运行 `.eir_tmp/matrix-kimi-20261224-temp1/`，结果 **1/1 PASS**。提交标识 `8d1720be145a7b1d697fe8627ae11d3c47ed4112`，工作树 `dirty=true`；caseSet SHA-256 `b78f52f4d0f527610265268e250a2d2df80dd1493bc916e6b63eb415c3da683e`。T1 首轮 `COMMITTED`，changeset `CS-LOOP-R1`，hash `sha256:70927e467dd6f4ab6696aba5f5f2ce54d36ebb5ced2e58657622daadaf06efe5`；BOM 实际差异 `add=2, remove=0, replace=0`，与预期完全一致。provider 调用耗时约 59.7 秒，矩阵总耗时约 241.3 秒；`min-providers=1`，该单 provider 运行自身 `baselineMet=true`，**不等同于 M1 的 ≥2 家厂商底线达成**。
+- **失败尝试与修复**：此前先后收到 HTTP 401 `Invalid Authentication`、HTTP 400 `invalid temperature: only 1 is allowed for this model`，两次均未产生 changeset。鉴权成功后确认问题是模型参数约束；适配器现仅对 `moonshot` 发送 `temperature=1.0`，其他 OpenAI-compatible provider 仍使用 `0.2`。全量单测 **311 passed**。矩阵凭据只通过环境变量注入，不要发到聊天或写入 YAML。
+
+---
+
+## API-41 · 三家同跑矩阵复核与「无 Key 回退」防护（2026-12-24）
+
+- **命令**：`uv run eir matrix --cases cases/ --providers .eir_tmp/providers-kimi-three.yaml --record --out .eir_tmp/matrix-kimi-three-20261224 --min-providers 3`（`providers-kimi-three.yaml` 含 `deepseek-v4-pro` / `glm-5.3-flash` / `kimi-k3.1-pro`）。
+- **总体**：`ok=false`、`state=FAIL`；`summary`：`total=3`、`passed=2`、`failed=1`、`providersPassedAllCases=[deepseek-v4-pro, kimi-k3.1-pro]`、`providersFailed=[glm-5.3-flash]`、`minProviders=3`、`baselineMet=false`、`bonusMet=false`；`commit=8d1720be…`、`workingTreeDirty=true`（含未提交的 moonshot 适配改动）、`caseSet.hash=sha256:b78f52f4…`、`outDir=.eir_tmp/matrix-kimi-three-20261224`。
+- **逐格实测**：
+
+| provider | state / code | rounds / 耗时 | `providerCalls[].stderrTail` 关键行 | 判定 |
+|---|---|---|---|---|
+| `deepseek-v4-pro` | `PASSED` | 1 轮 COMMITTED，BOM `+2/-0/~0`；真实调用 35.9s | —（无告警） | **真实模型通过** |
+| `glm-5.3-flash` | `INVALID` / `E_PROVIDER_FAILED` | 1 轮，未产出 changeset；0.76s | `HTTP 429 from https://open.bigmodel.cn/api/paas/v4/chat/completions: {"error":{"code":"1113","message":"余额不足或无可用资源包,请充值。"}}` | **额度不足，未完成** |
+| `kimi-k3.1-pro` | `PASSED` | 2 轮（r1 ROLLED_BACK `current_limit` → r2 COMMITTED）；provider 调用 362ms / 389ms | 两轮均 `warning: no API key configured for provider 'moonshot'; falling back to builtin offline template (not a real model call)` | **离线模板回退，不是真实调用，不计入** |
+
+- **结论**：三家矩阵**未通过**；真实模型仅 DeepSeek 1 家 PASS，`baselineMet=false`、`bonusMet=false`。Kimi 在导出了 `EIR_MOONSHOT_API_KEY` 的单 provider 运行中已真实 1/1 PASS（`matrix-kimi-20261224-temp1`，API-40），因此要达成三家需：① 智谱账户恢复额度；② 运行三家前在同一 shell 导出 `EIR_MOONSHOT_API_KEY`；③ 重跑 `--min-providers 3`，并逐格核对 `stderrTail` 无回退告警。
+- **判定漏洞与修复**：`eir-llm-provider` 在真实 provider 缺 Key 时会告警并回退 offline 模板、以 exit 0 结束；`matrix` 原先只看 exit code，把该格记为 `PASSED` 并列入 `providersPassedAllCases`。已在 `src/eir/matrix.py` 增加 `_TEMPLATE_FALLBACK_SENTINEL` 检测：`kind: model` 的 provider 若 stderr 含 `falling back to builtin offline template`，判 `E_PROVIDER_FALLBACK`（cell INVALID），不再计入通过；`tests/test_matrix.py` 补对应单测（`tests.test_matrix` 17 项通过）。加防护后全量单测 **311 passed**。旧产物 `matrix-kimi-three-20261224` 为加防护前生成，保留原样用于追溯。
