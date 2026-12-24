@@ -28,8 +28,8 @@
 | 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、**真实板 AD131M04**（50 器件，SPI 串阻 R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护（8/8），tx `COMMITTED` / verify 6/6 PASS）、**第二块真实板 POWER**（6 页电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7、tx `COMMITTED`）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…37；一键 `bash cases/run-all.sh`（真实板本地无工程时自动 SKIP） |
 | **真实模型端到端改真实板（跨板）** | **2 块真实板 × 2 家真实模型 = 4 次 PASS**（`run_llm.py`，**均不使用 spec.json**，仅 `eir-llm-provider` → 白名单/断言/verify；`src/eir/` 零改动）：`AD131M04`（DeepSeek `deepseek-chat`、GLM `glm-5.3-flash`：各 2 轮有界自修复，六段全绿，intent 11/11、regression 5/5、protected 8/8、`bomDelta changed=6`）；`POWER`（DeepSeek、GLM 各 2 轮，`tx=COMMITTED`、`expected_changes=MATCH`、intent 13/13、regression 4/4、protected 7/7、`bomDelta changed=3`；`global` 仅基线既有跨页 `VBUS` 告警） | `docs/07` API-35/37；`docs/13` §10、§10.1 |
 | **真实结构性案例（AD131M04 TP1）** | 在 `3.3V_A` 新增测试点 TP1；真实模型 DeepSeek Chat 首轮计划通过白名单，`tx=COMMITTED`，verify 六段全 PASS（intent 11/11、regression 5/5、protected 8/8），应用后独立快照确认库器件和单针网络 | `cases/real-ad131m04-tp1/`；`docs/07` API-39；`docs/13` §12 |
-| **多模型矩阵（M1）** | 历史矩阵在同一提交 `2c5da381`、同一 T1 样例下两家 2/2 PASS（`baselineMet=true`）；clean commit `cc52e06` 上 Kimi 独立 T1 1/1 PASS。三家同跑最新记录仍为 clean commit `2c358fc` 的 **1/3**：DeepSeek 真实 PASS；GLM HTTP 429 额度不足；Kimi 缺少 `EIR_MOONSHOT_API_KEY`，被 `E_PROVIDER_FALLBACK` 正确判为 INVALID。三家矩阵 `baselineMet=false`、`bonusMet=false` | `.eir_tmp/matrix-real/`（历史）、`.eir_tmp/matrix-review-20261224-v2/`、`.eir_tmp/matrix-kimi-20261224-clean/` 与 `.eir_tmp/matrix-kimi-three-20261224/`；细节见 `docs/13` §4、§13 与 `docs/07` API-40/41 |
-| **Kimi 官方 API 接入** | Moonshot 官方 provider 在 clean commit `cc52e06` 的真实 T1 矩阵 **1/1 PASS**：`workingTreeDirty=false`，一轮 `COMMITTED`，BOM `+2/-0/~0`，真实调用约 28.2 秒。该运行 `min-providers=1`，不代表 M1 两家底线或三家 bonus 达成 | `providers.kimi.yaml`；`.eir_tmp/matrix-kimi-20261224-clean/`；`docs/07` API-40 |
+| **多模型矩阵（M1）** | clean commit `dacbc51` 上 DeepSeek V4 Pro + Kimi K3.1 Pro 同一 T1 案例集 **2/2 PASS**，`workingTreeDirty=false`、`baselineMet=true`。GLM 未包含于这次两家矩阵；三家同跑旧记录仍为 `2c358fc` 的 1/3（GLM HTTP 429，Kimi 无 Key 被防护拦截），因此 `bonusMet=false` | `.eir_tmp/matrix-deepseek-kimi-clean-dacbc51/`；三家旧记录 `.eir_tmp/matrix-kimi-three-20261224/`；细节见 `docs/13` §4、§13 与 `docs/07` API-41/43 |
+| **Kimi 官方 API 接入** | Moonshot 官方 provider 在 clean commit `dacbc51` 的 DeepSeek + Kimi 同版 T1 矩阵中真实 **1/1 PASS**：`workingTreeDirty=false`，一轮 `COMMITTED`，BOM `+2/-0/~0`，真实调用约 94.6 秒 | `providers.three.yaml`（以 provider filters 选 DeepSeek + Kimi）；`.eir_tmp/matrix-deepseek-kimi-clean-dacbc51/`；`docs/07` API-43 |
 | 事务安全 | 回滚逐字节一致、回滚失败独立终态（exit 4）、三证（读回/哈希/独立网表）齐备、降级零静默 | API-18/20/24 |
 | 模型接入方式 | `eir-llm-provider` 命令适配器（`deepseek`/`glm`/`moonshot`/`openai`/`anthropic`/`siliconflow`/`generic` 可插拔），凭据仅环境变量注入；模型只产出变更单，**引擎是唯一裁判** | API-27/28 |
 
@@ -324,7 +324,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/04-测试案例.md](docs/04-测试案例.md) | T1/T2/T3、I1–I6、N1、F1–F6、E1–E7、golden |
 | [docs/05-里程碑.md](docs/05-里程碑.md) | M0–M4 排期、决策门、commit 节奏 |
 | [docs/06-报名立项表填写.md](docs/06-报名立项表填写.md) | 报名资料（已提交，不改） |
-| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…42 逐条实测事实（屏障 BETA、导出走 invoke、本地文件夹工程写入/回滚、真实模型矩阵与 36/36 全量自检、PCB-ECO 探测、TP1 结构性案例、Kimi provider、三家同跑复核与快照脚手架等） |
+| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…43 逐条实测事实（屏障 BETA、导出走 invoke、本地文件夹工程写入/回滚、真实模型矩阵与 36/36 全量自检、PCB-ECO 探测、TP1 结构性案例、Kimi provider、三家同跑复核、快照脚手架与两家同版 clean 矩阵等） |
 | [docs/08-方案评审与合并.md](docs/08-方案评审与合并.md) | v0.4 合并纪要（采纳与裁剪项） |
 | [docs/09-总览与防跑偏.md](docs/09-总览与防跑偏.md) | 一页看清边界、现状与下一步 |
 | [docs/10-API-Key申请指引.md](docs/10-API-Key申请指引.md) | 智谱 / DeepSeek Key 申请与环境变量注入 |
@@ -377,7 +377,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] T1 闭环 + I1–I6 断言套件样本 + 基础故障注入（读回/落盘/回滚/外部修改；M1–M2 提前）
 - [x] 故障注入 F1–F6 全量脚本（含 F2 降级、F3 写前 BLOCKED、F4 前/后人工修改、F5 回滚失败 exit 4、F6 非法 op 零写入）与 E3/E5/E7 覆盖（`cases/fault/run.py`）
 - [x] 可选 T3 供电换型脚本（加分项，不计入完赛；已实跑 PASS，见上）
-- [x] 多模型矩阵真实模型单元格（历史 M1 达成，12/22）：`deepseek-v4-pro` + `glm-5.3-flash` 在 commit `2c5da381` 同一 T1 矩阵 2/2 PASS；此前 Kimi 独立 T1 1/1 PASS。当前 clean commit `2c358fc` 三家同跑 **1/3**：DeepSeek PASS、GLM 因 HTTP 429 额度不足、Kimi 因无 Key 被 `E_PROVIDER_FALLBACK` 判 INVALID；M1 / `bonusMet` 当前未达成。详见 `docs/13` §4、`docs/07` API-41；历史判据 `bomDelta` 防 no-op，request 改「再增加一路」。
+- [x] 多模型矩阵真实模型单元格：`deepseek-v4-pro` + `kimi-k3.1-pro` 在 clean commit `dacbc51` 同一 T1 矩阵 2/2 PASS，`baselineMet=true`（API-43）；GLM 三家同跑仍因 HTTP 429 未完成，`bonusMet=false`。旧三家复核中 Kimi 缺 Key 被 `E_PROVIDER_FALLBACK` 正确判 INVALID（API-41）。历史判据 `bomDelta` 防 no-op，request 改「再增加一路」。
 - [x] 全量验收自检 36/36 全绿（12/22，API-32）：`selftest --all` PASS 36 / FAIL 0 / SKIP 0，exit 0；判据→命令→证据逐项映射见 `docs/13-验收汇总.md`
 - [x] 真实项目改版（AD131M04，12/22，API-33）：`cases/real-ad131m04/`（50 器件 / 136 引脚 / 35 网络，R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护 8/8；加固后 5 块 11 断言 + 5 回归 + 4 项故障注入负向测试 4/4 捕获 + 白名单强制校验 + 回滚与桥接实测），实跑 `tx=COMMITTED`、`verify=PASS`（intent 11/11、regression 5/5、protected 8/8、trace 3/3、`degraded=[]`），详见 `docs/13` §8
 - [x] 第二块真实板 POWER（12/23，API-34）：6 页原理图电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7，`expected_changes=MATCH`，详见 `docs/13` §9

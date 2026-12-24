@@ -2,8 +2,8 @@
 """Generate a self-contained, single-page static HTML competition dashboard.
 
 Strictly populated from real verified data in `docs/metrics.json` and
-`cases/real-ad131m04/baseline/manifest.json` — unfinished items (e.g. POWER,
-3rd model SiliconFlow) are shown honestly as PENDING.
+`cases/real-ad131m04/baseline/manifest.json` — unfinished items (e.g. the
+3rd vendor GLM blocked by quota HTTP 429) are shown honestly as PENDING.
 """
 from __future__ import annotations
 
@@ -49,9 +49,9 @@ def main() -> int:
     net_delta = (ad_b.get("netsAdded") or 0) + (ad_b.get("netsRemoved") or 0)
 
     cards = [
-        ("模型兼容性", f"{len(providers_passed)} / 3 家", "baselineMet=true；第 3 家待 Key" if len(providers_passed) == 2 else f"bonusMet={mx.get('bonusMet')}", "docs/13-验收汇总.md"),
+        ("模型兼容性", f"{len(providers_passed)} 家真实通过", f"通过：{'、'.join(providers_passed) or '—'}；baselineMet={mx.get('baselineMet')}，bonusMet={mx.get('bonusMet')}（≥3 家为内部加分目标）", "docs/13-验收汇总.md"),
         ("真实工程验证", f"{real_board_pass} / 2 块", "AD131M04 A/B PASS；POWER 待跑" if real_board_pass == 1 else "AD131M04 & POWER PASS", "docs/13-验收汇总.md"),
-        ("单元测试", "306 passed", "核心架构 src/eir/ 冻结", "docs/13-验收汇总.md"),
+        ("单元测试", "314 passed", "冻结复现包 306；含 provider / 回退防护 / scaffold 增量", "docs/13-验收汇总.md"),
         ("自检场景", f"{st_sum.get('pass', 0)}/{st_sum.get('total', 36)}", f"状态：{m['selftest'].get('state')}", "docs/13-验收汇总.md"),
         ("批量改版（AD131M04）", str(ad_b.get("state") or "PENDING"), "R9–R14: 33Ω → 22Ω，8 保护对象不变", "cases/real-ad131m04/baseline/manifest.json"),
         ("故障恢复", "PASS" if ad_rb.get("matchesBackup") else "PENDING", f"restored={ad_rb.get('filesRestored')} 文件，哈希逐字节一致", "docs/07-API核实记录.md"),
@@ -191,13 +191,14 @@ def main() -> int:
           {cell_rows}
           <tr>
             <td>T1-indicator</td>
-            <td><code>siliconflow / qwen</code></td>
-            <td><span class="badge pending">待 Key</span></td>
+            <td><code>glm-5.3-flash</code></td>
+            <td><span class="badge pending">未通过：HTTP 429 余额不足</span></td>
             <td>-</td>
             <td>-</td>
           </tr>
         </tbody>
       </table>
+      <p class="sub">矩阵取自干净工作区的最新记录（commit {_esc((mx.get('commit') or '')[:7])}，workingTreeDirty={_esc(mx.get('workingTreeDirty'))}）；三家同跑历史记录：DeepSeek PASS、GLM HTTP 429、Kimi 当次缺 Key 被 E_PROVIDER_FALLBACK 拦截（docs/07 API-41/43）。</p>
     </section>
 
     <section>
@@ -265,7 +266,7 @@ def main() -> int:
     </section>
 
     <footer>
-      说明：原始工程（.epro2 / .eprj3）与个人本机路径均不入库；云端回写暂不实施；核心架构 src/eir/ 保持冻结。
+      说明：原始工程（.epro2 / .eprj3）与个人本机路径均不入库；云端回写暂不实施；核心事务/回滚/验证逻辑未改动（增量：Moonshot provider、矩阵回退防护、快照脚手架）。
     </footer>
   </div>
 </body>

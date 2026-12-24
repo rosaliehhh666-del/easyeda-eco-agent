@@ -86,15 +86,15 @@
   <div class="wrap">
     <header>
       <h1>AI 驱动的 EDA 安全改版系统</h1>
-      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-23 15:09 UTC（全部取自实测 JSON，未完成项如实标注）</p>
+      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-24 17:19 UTC（全部取自实测 JSON，未完成项如实标注）</p>
     </header>
 
     <div class="grid">
       
         <a class="card" href="docs/13-验收汇总.md">
           <div class="card-label">模型兼容性</div>
-          <div class="card-value">2 / 3 家</div>
-          <div class="card-note">baselineMet=true；第 3 家待 Key</div>
+          <div class="card-value">2 家真实通过</div>
+          <div class="card-note">通过：deepseek-v4-pro、kimi-k3.1-pro；baselineMet=True，bonusMet=False（≥3 家为内部加分目标）</div>
         </a>
 
         <a class="card" href="docs/13-验收汇总.md">
@@ -105,8 +105,8 @@
 
         <a class="card" href="docs/13-验收汇总.md">
           <div class="card-label">单元测试</div>
-          <div class="card-value">306 passed</div>
-          <div class="card-note">核心架构 src/eir/ 冻结</div>
+          <div class="card-value">314 passed</div>
+          <div class="card-note">冻结复现包 306；含 provider / 回退防护 / scaffold 增量</div>
         </a>
 
         <a class="card" href="docs/13-验收汇总.md">
@@ -159,25 +159,26 @@
           <td><code>deepseek-v4-pro</code></td>
           <td><span class="badge pass">PASSED</span></td>
           <td>1</td>
-          <td>305.2s</td>
+          <td>261.6s</td>
         </tr>
 
         <tr>
           <td>T1-indicator</td>
-          <td><code>glm-5.3-flash</code></td>
+          <td><code>kimi-k3.1-pro</code></td>
           <td><span class="badge pass">PASSED</span></td>
           <td>1</td>
-          <td>358.6s</td>
+          <td>237.2s</td>
         </tr>
           <tr>
             <td>T1-indicator</td>
-            <td><code>siliconflow / qwen</code></td>
-            <td><span class="badge pending">待 Key</span></td>
+            <td><code>glm-5.3-flash</code></td>
+            <td><span class="badge pending">未通过：HTTP 429 余额不足</span></td>
             <td>-</td>
             <td>-</td>
           </tr>
         </tbody>
       </table>
+      <p class="sub">矩阵取自干净工作区的最新记录（commit dacbc51，workingTreeDirty=False）；三家同跑历史记录：DeepSeek PASS、GLM HTTP 429、Kimi 当次缺 Key 被 E_PROVIDER_FALLBACK 拦截（docs/07 API-41/43）。</p>
     </section>
 
     <section>
@@ -245,7 +246,7 @@
     </section>
 
     <footer>
-      说明：原始工程（.epro2 / .eprj3）与个人本机路径均不入库；云端回写暂不实施；核心架构 src/eir/ 保持冻结。
+      说明：原始工程（.epro2 / .eprj3）与个人本机路径均不入库；云端回写暂不实施；核心事务/回滚/验证逻辑未改动（增量：Moonshot provider、矩阵回退防护、快照脚手架）。
     </footer>
   </div>
 </body>

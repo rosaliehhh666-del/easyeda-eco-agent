@@ -1170,7 +1170,7 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - `cases/real-ad131m04/demo_interception.py`（在临时副本上运行，原工程/`src/eir/` 不改）：5 类 AI 错误操作 → **5/5 全部拦截**，输出 `.eir_tmp/interception-demo/report.json|md`：
   - S1 误改 R17 → 白名单拦截（`offline-plan-gate`）；S2 意外改 J5 封装 → `protected=FAIL`；S3 断开 R15.1 时钟 → `RG-CLOCK` FAIL；S4 写入后 readback_mismatch → 自动回滚（`restoredRawHash == baseline.raw`）；S5 基线被外部改动（+1 字节）→ `E_BASELINE_DRIFT` 零写入。
 - `scripts/benchmark_metrics.py` → `docs/metrics.json`（selftest / matrix / realBoards / interceptionDemo / realLlm；缺失项如实 `null`/`PENDING`，不编造）；`scripts/build_dashboard.py` → `docs/dashboard.html` 自包含静态看板。
-- 当前状态：AD131M04（候选 A/B、真实 LLM 两家）、POWER、回滚、拦截演示、矩阵 2 家均已入看板；未完成项（第三家模型 bonus 等）如实显示 PENDING。
+- 当前状态（2026-12-25 重建）：AD131M04（候选 A/B、真实 LLM 两家）、POWER、回滚、拦截演示均已入看板；矩阵自动采用最新干净工作区记录（`dacbc51` 的 DeepSeek + Kimi 同版 2/2，`baselineMet=true`），第三家 GLM 因 HTTP 429 余额不足如实标为未通过（`bonusMet=false`，见 API-41/43）。
 
 ---
 
@@ -1258,3 +1258,13 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - **生成口径**：每个器件建立独立的待审阅 block，成员来自器件位号，端口按快照中的已标注网络整理，并为每个已连接引脚生成 `pin_connected` 基线断言；回归套件检查快照中的器件与标注网络是否仍存在。所有意图以 `review_required` 标注，不推断功能块语义。保护清单保守地列出快照中所有具有 footprint 元数据的器件；它只是建议清单，必须人工选择并复制到 changeset 的 `protectedObjects`，不会被运行时自动执行。
 - **真实快照离线试跑**：使用 `.eir_tmp/glm-snapshot.json`（16 器件、36 引脚、8 个标注网络），输出 `.eir_tmp/scaffold-coldstart-final-20261224-v2/`：16 个器件 block、34 条已连接引脚断言、16 个封装保护建议；`eir intent lint` 0 error / 0 warning，`eir intent run` 34/34 PASS，`eir regression run` 2/2 PASS。全量单测 **314 passed**。只验证现有快照生成与规则闭环，不代表新工程实机冷启动或外部工程师试用。
 - **安全边界**：生成规则是从当前网表复制出来的候选基线，不等于经工程师确认的设计意图。计划进行任何改版前，必须审阅并调整目标删除/改网行为对应的基线检查；脚手架不会操作工程或调用模型。
+
+---
+
+## API-43 · DeepSeek + Kimi 同版本 clean 矩阵（2026-12-25）
+
+- **命令**：`uv run eir matrix --cases cases/ --providers providers.three.yaml --provider deepseek-v4-pro --provider kimi-k3.1-pro --record --out .eir_tmp/matrix-deepseek-kimi-clean-dacbc51 --min-providers 2 --require-baseline`。
+- **基线与案例集**：commit `dacbc5159b847f82fbc4b0fe4059bf472e497401`，`workingTreeDirty=false`；T1 caseSet SHA-256 `b78f52f4d0f527610265268e250a2d2df80dd1493bc916e6b63eb415c3da683e`。同一提交、同一案例集、同一矩阵进程验证两家真实 provider。
+- **总体**：exit 0，`ok=true / state=PASS`；`total=2, passed=2, failed=0`，`providersPassedAllCases=[deepseek-v4-pro, kimi-k3.1-pro]`，`minProviders=2`，`baselineMet=true`，`bonusMet=false`。
+- **逐格**：DeepSeek V4 Pro：`PASSED`，1 轮 `COMMITTED`，真实调用 88.6s，无 `stderrTail` 回退告警。Kimi K3.1 Pro：`PASSED`，1 轮 `COMMITTED`，真实调用 94.6s，无 `stderrTail` 回退告警。两格均符合 BOM `add=2, remove=0, replace=0`。
+- **产物**：`.eir_tmp/matrix-deepseek-kimi-clean-dacbc51/matrix.json` 及逐格日志。该结果满足当前 T1 案例集上的 M1 两家同版本验证；不包含 GLM，三家兼容性 bonus 仍未达成。GLM 此前同跑遇 HTTP 429 的记录保留在 API-41。

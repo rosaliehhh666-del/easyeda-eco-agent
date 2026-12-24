@@ -75,9 +75,25 @@ def _collect_power_llm() -> dict[str, Any]:
     return _collect_llm_group({"deepseek": "real-power-llm-ds", "glm": "real-power-llm-glm"})
 
 
+def _load_latest_clean_matrix() -> dict[str, Any]:
+    """Prefer the newest recorded matrix run made on a clean worktree.
+
+    Falls back to the historical `matrix-real` run when no clean record exists.
+    """
+    candidates: list[tuple[str, dict[str, Any]]] = []
+    for path in sorted(TMP.glob("matrix-*/matrix.json")):
+        doc = _load_json(path)
+        if doc and doc.get("workingTreeDirty") is False:
+            candidates.append((str(doc.get("generatedAt") or ""), doc))
+    candidates.sort(key=lambda pair: pair[0])
+    if candidates:
+        return candidates[-1][1]
+    return _load_json(TMP / "matrix-real" / "matrix.json") or {}
+
+
 def main() -> int:
     selftest = _load_json(TMP / "selftest-all.json") or {}
-    matrix = _load_json(TMP / "matrix-real" / "matrix.json") or {}
+    matrix = _load_latest_clean_matrix()
     interception = _load_json(TMP / "interception-demo" / "report.json") or {}
     rollback = _load_json(TMP / "real-ad131m04-rollback.json") or {}
     ad_b = _load_json(TMP / "real-ad131m04-out-v3" / "verify" / "report.json") or _load_json(
@@ -116,6 +132,8 @@ def main() -> int:
         },
         "matrix": {
             "commit": matrix.get("commit"),
+            "state": matrix.get("state"),
+            "workingTreeDirty": matrix.get("workingTreeDirty"),
             "baselineMet": (matrix.get("summary") or {}).get("baselineMet"),
             "bonusMet": (matrix.get("summary") or {}).get("bonusMet"),
             "providersPassed": (matrix.get("summary") or {}).get("providersPassedAllCases", []),
