@@ -22,6 +22,7 @@ from . import export as export_mod
 from . import matrix as matrix_mod
 from . import replay as replay_mod
 from . import report as report_mod
+from . import scaffold as scaffold_mod
 from . import selftest as selftest_mod
 from . import verify as verify_mod
 from .adapter import AdapterError, resolve_project_index
@@ -104,6 +105,16 @@ def _cmd_snapshot(args: argparse.Namespace) -> int:
         "warnings": snap.get("provenance", {}).get("warnings", []),
     }
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
+def _cmd_scaffold(args: argparse.Namespace) -> int:
+    snap = _load_snapshot_file(args.snapshot)
+    try:
+        result = scaffold_mod.write_scaffold(snap, args.out)
+    except (FileExistsError, ValueError, OSError) as exc:
+        raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
+    print(json.dumps(result, ensure_ascii=False, indent=2))
     return EXIT_OK
 
 
@@ -692,6 +703,14 @@ def build_parser() -> argparse.ArgumentParser:
     snap.add_argument("--exe", help="path to lceda-pro executable (or env EIR_LCEDA_PRO_EXE)")
     snap.add_argument("--out", help="write snapshot JSON to this path")
     snap.set_defaults(func=_cmd_snapshot)
+
+    scaffold_p = sub.add_parser(
+        "scaffold",
+        help="generate review-required blocks, regression and footprint-protection drafts from a snapshot",
+    )
+    scaffold_p.add_argument("--snapshot", required=True, help="snapshot JSON from 'eir snapshot'")
+    scaffold_p.add_argument("--out", required=True, help="new output directory (must not already exist)")
+    scaffold_p.set_defaults(func=_cmd_scaffold)
 
     plan = sub.add_parser("plan", help="produce a changeset/v1 from a snapshot and request (docs/03 §3)")
     plan.add_argument("--snapshot", required=True, help="snapshot JSON from 'eir snapshot'")

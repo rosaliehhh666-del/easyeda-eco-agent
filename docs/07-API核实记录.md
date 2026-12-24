@@ -1249,3 +1249,12 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 
 - **结论**：本次三家矩阵**未通过**，只有 DeepSeek 1 家真实 PASS，`baselineMet=false`、`bonusMet=false`。此前 Kimi 独立 provider 运行真实 1/1 PASS（`matrix-kimi-20261224-temp1`，API-40）仍是单独记录；这次没有向三家矩阵进程提供 Moonshot Key。后续重跑需要智谱账户恢复额度，并在启动矩阵的同一 PowerShell 进程中设置有效 `EIR_MOONSHOT_API_KEY`，再以 `--min-providers 3` 运行和核对逐格日志。仓库一键入口与 Key 导出脚本见 `docs/10` §3.5。
 - **判定漏洞与修复**：`eir-llm-provider` 在真实 provider 缺 Key 时会告警并回退 offline 模板、以 exit 0 结束；`matrix` 原先只看 exit code，会把该格误记为 `PASSED`。已在 `src/eir/matrix.py` 增加 `_TEMPLATE_FALLBACK_SENTINEL` 检测：`kind: model` 的 provider 若 stderr 含 `falling back to builtin offline template`，判 `E_PROVIDER_FALLBACK`（cell INVALID），不再计入通过；`tests/test_matrix.py` 补对应单测（`tests.test_matrix` 17 项通过），加防护后全量单测 **311 passed**。最新三家复核已验证此防护生效；同目录旧分类被新结果取代。
+
+---
+
+## API-42 · 从快照生成冷启动脚手架（2026-12-24）
+
+- **命令**：`eir scaffold --snapshot <snapshot.json> --out <new-directory>`；读取既有 `snapshot/v1`，输出 `blocks.yaml`、`tests.yaml`、`protected_objects.yaml` 三份草稿。目标目录必须不存在，避免覆盖已有规则。
+- **生成口径**：每个器件建立独立的待审阅 block，成员来自器件位号，端口按快照中的已标注网络整理，并为每个已连接引脚生成 `pin_connected` 基线断言；回归套件检查快照中的器件与标注网络是否仍存在。所有意图以 `review_required` 标注，不推断功能块语义。保护清单保守地列出快照中所有具有 footprint 元数据的器件；它只是建议清单，必须人工选择并复制到 changeset 的 `protectedObjects`，不会被运行时自动执行。
+- **真实快照离线试跑**：使用 `.eir_tmp/glm-snapshot.json`（16 器件、36 引脚、8 个标注网络），输出 `.eir_tmp/scaffold-coldstart-final-20261224-v2/`：16 个器件 block、34 条已连接引脚断言、16 个封装保护建议；`eir intent lint` 0 error / 0 warning，`eir intent run` 34/34 PASS，`eir regression run` 2/2 PASS。全量单测 **314 passed**。只验证现有快照生成与规则闭环，不代表新工程实机冷启动或外部工程师试用。
+- **安全边界**：生成规则是从当前网表复制出来的候选基线，不等于经工程师确认的设计意图。计划进行任何改版前，必须审阅并调整目标删除/改网行为对应的基线检查；脚手架不会操作工程或调用模型。
