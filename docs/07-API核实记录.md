@@ -1237,14 +1237,14 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 ## API-41 · 三家同跑矩阵复核与「无 Key 回退」防护（2026-12-24）
 
 - **命令**：`uv run eir matrix --cases cases/ --providers .eir_tmp/providers-kimi-three.yaml --record --out .eir_tmp/matrix-kimi-three-20261224 --min-providers 3`（`providers-kimi-three.yaml` 含 `deepseek-v4-pro` / `glm-5.3-flash` / `kimi-k3.1-pro`）。
-- **总体**：`ok=false`、`state=FAIL`；`summary`：`total=3`、`passed=2`、`failed=1`、`providersPassedAllCases=[deepseek-v4-pro, kimi-k3.1-pro]`、`providersFailed=[glm-5.3-flash]`、`minProviders=3`、`baselineMet=false`、`bonusMet=false`；`commit=8d1720be…`、`workingTreeDirty=true`（含未提交的 moonshot 适配改动）、`caseSet.hash=sha256:b78f52f4…`、`outDir=.eir_tmp/matrix-kimi-three-20261224`。
+- **最新复核结果**：同一输出目录随后在代码已包含回退防护的 clean commit `2c358fc228fcbbbc6d8c8104f86e8e4ed543c7a0` 上重跑；`workingTreeDirty=false`、caseSet SHA-256 `b78f52f4…`。结果 `ok=false / state=FAIL`；`summary`：`total=3`、`passed=1`、`failed=2`、`providersPassedAllCases=[deepseek-v4-pro]`、`providersFailed=[glm-5.3-flash, kimi-k3.1-pro]`、`minProviders=3`、`baselineMet=false`、`bonusMet=false`；`outDir=.eir_tmp/matrix-kimi-three-20261224`。此结果取代同目录先前加防护前的错误分类。
 - **逐格实测**：
 
 | provider | state / code | rounds / 耗时 | `providerCalls[].stderrTail` 关键行 | 判定 |
 |---|---|---|---|---|
-| `deepseek-v4-pro` | `PASSED` | 1 轮 COMMITTED，BOM `+2/-0/~0`；真实调用 35.9s | —（无告警） | **真实模型通过** |
-| `glm-5.3-flash` | `INVALID` / `E_PROVIDER_FAILED` | 1 轮，未产出 changeset；0.76s | `HTTP 429 from https://open.bigmodel.cn/api/paas/v4/chat/completions: {"error":{"code":"1113","message":"余额不足或无可用资源包,请充值。"}}` | **额度不足，未完成** |
-| `kimi-k3.1-pro` | `PASSED` | 2 轮（r1 ROLLED_BACK `current_limit` → r2 COMMITTED）；provider 调用 362ms / 389ms | 两轮均 `warning: no API key configured for provider 'moonshot'; falling back to builtin offline template (not a real model call)` | **离线模板回退，不是真实调用，不计入** |
+| `deepseek-v4-pro` | `PASSED` | 1 轮 COMMITTED，BOM `+2/-0/~0`；约 203.7s | —（无告警） | **真实模型通过** |
+| `glm-5.3-flash` | `INVALID` / `E_PROVIDER_FAILED` | 1 轮，未产出 changeset；约 23.6s | `HTTP 429 from https://open.bigmodel.cn/api/paas/v4/chat/completions: {"error":{"code":"1113","message":"余额不足或无可用资源包,请充值。"}}` | **额度不足，未完成** |
+| `kimi-k3.1-pro` | `INVALID` / `E_PROVIDER_FALLBACK` | 1 轮；约 25.2s | `warning: no API key configured for provider 'moonshot'; falling back to builtin offline template (not a real model call)` | **无 Key 回退被防护拦截；非真实调用，不计入** |
 
-- **结论**：三家矩阵**未通过**；真实模型仅 DeepSeek 1 家 PASS，`baselineMet=false`、`bonusMet=false`。Kimi 在导出了 `EIR_MOONSHOT_API_KEY` 的单 provider 运行中已真实 1/1 PASS（`matrix-kimi-20261224-temp1`，API-40），因此要达成三家需：① 智谱账户恢复额度；② 运行三家前在同一 shell 导出 `EIR_MOONSHOT_API_KEY`；③ 重跑 `--min-providers 3`，并逐格核对 `stderrTail` 无回退告警。仓库现提供一键入口：`scripts\run-matrix-three.cmd`（或 `scripts\run-matrix-three.ps1`，`providers.three.yaml` 等价于本次的 `.eir_tmp/providers-kimi-three.yaml`），以及只导出到当前会话的 `scripts/export-keys.ps1`（PowerShell 点引用）/ `scripts/export-keys.sh`（Git Bash `source`）；用法见 `docs/10` §3.5。
-- **判定漏洞与修复**：`eir-llm-provider` 在真实 provider 缺 Key 时会告警并回退 offline 模板、以 exit 0 结束；`matrix` 原先只看 exit code，把该格记为 `PASSED` 并列入 `providersPassedAllCases`。已在 `src/eir/matrix.py` 增加 `_TEMPLATE_FALLBACK_SENTINEL` 检测：`kind: model` 的 provider 若 stderr 含 `falling back to builtin offline template`，判 `E_PROVIDER_FALLBACK`（cell INVALID），不再计入通过；`tests/test_matrix.py` 补对应单测（`tests.test_matrix` 17 项通过）。加防护后全量单测 **311 passed**。旧产物 `matrix-kimi-three-20261224` 为加防护前生成，保留原样用于追溯。
+- **结论**：本次三家矩阵**未通过**，只有 DeepSeek 1 家真实 PASS，`baselineMet=false`、`bonusMet=false`。此前 Kimi 独立 provider 运行真实 1/1 PASS（`matrix-kimi-20261224-temp1`，API-40）仍是单独记录；这次没有向三家矩阵进程提供 Moonshot Key。后续重跑需要智谱账户恢复额度，并在启动矩阵的同一 PowerShell 进程中设置有效 `EIR_MOONSHOT_API_KEY`，再以 `--min-providers 3` 运行和核对逐格日志。仓库一键入口与 Key 导出脚本见 `docs/10` §3.5。
+- **判定漏洞与修复**：`eir-llm-provider` 在真实 provider 缺 Key 时会告警并回退 offline 模板、以 exit 0 结束；`matrix` 原先只看 exit code，会把该格误记为 `PASSED`。已在 `src/eir/matrix.py` 增加 `_TEMPLATE_FALLBACK_SENTINEL` 检测：`kind: model` 的 provider 若 stderr 含 `falling back to builtin offline template`，判 `E_PROVIDER_FALLBACK`（cell INVALID），不再计入通过；`tests/test_matrix.py` 补对应单测（`tests.test_matrix` 17 项通过），加防护后全量单测 **311 passed**。最新三家复核已验证此防护生效；同目录旧分类被新结果取代。
