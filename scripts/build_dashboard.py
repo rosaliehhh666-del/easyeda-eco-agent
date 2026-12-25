@@ -44,6 +44,7 @@ def main() -> int:
     llm_pass = sum(1 for x in llm_runs if x.get("state") == "PASS")
 
     providers_passed = mx.get("providersPassed") or []
+    st_skip = st_sum.get("skip", 0)
     real_board_pass = 1 + (1 if power.get("state") == "PASS" else 0)
     unexpected_changes = 0 if (ad_b.get("bomDelta") or {}).get("add") == 0 else "check"
     net_delta = (ad_b.get("netsAdded") or 0) + (ad_b.get("netsRemoved") or 0)
@@ -51,8 +52,8 @@ def main() -> int:
     cards = [
         ("模型兼容性", f"{len(providers_passed)} 家真实通过", f"通过：{'、'.join(providers_passed) or '—'}；baselineMet={mx.get('baselineMet')}，bonusMet={mx.get('bonusMet')}（≥3 家为内部加分目标）", "docs/13-验收汇总.md"),
         ("真实工程验证", f"{real_board_pass} / 2 块", "AD131M04 A/B PASS；POWER 待跑" if real_board_pass == 1 else "AD131M04 & POWER PASS", "docs/13-验收汇总.md"),
-        ("单元测试", "314 passed", "冻结复现包 306；含 provider / 回退防护 / scaffold 增量", "docs/13-验收汇总.md"),
-        ("自检场景", f"{st_sum.get('pass', 0)}/{st_sum.get('total', 36)}", f"状态：{m['selftest'].get('state')}", "docs/13-验收汇总.md"),
+        ("单元测试", "322 passed", "含事务故障恢复与网表语义测试；冻结复现包 306 为历史基线", "docs/13-验收汇总.md"),
+        ("本轮自检", f"{st_sum.get('pass', 0)} PASS / {st_sum.get('fail', 0)} FAIL / {st_skip} SKIP", f"2026-12-25；M1–M3 因无真实模型 provider 跳过。历史 36/36 见 API-32", "docs/13-验收汇总.md"),
         ("批量改版（AD131M04）", str(ad_b.get("state") or "PENDING"), "R9–R14: 33Ω → 22Ω，8 保护对象不变", "cases/real-ad131m04/baseline/manifest.json"),
         ("故障恢复", "PASS" if ad_rb.get("matchesBackup") else "PENDING", f"restored={ad_rb.get('filesRestored')} 文件，哈希逐字节一致", "docs/07-API核实记录.md"),
         ("错误改版拦截演示", f"{ic.get('blocked', 0)}/{ic.get('total', 0)}", "白名单/保护/回归/回滚/漂移 5 场景", "cases/real-ad131m04/demo_interception.py"),

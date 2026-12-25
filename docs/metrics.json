@@ -1,16 +1,18 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-25T07:03:17+00:00",
+  "generatedAt": "2026-12-25T13:30:48+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "selftest": {
-    "state": "PASS",
+    "state": "SKIP",
     "summary": {
       "total": 36,
-      "pass": 36,
+      "pass": 33,
       "fail": 0,
-      "skip": 0
+      "skip": 3
     },
-    "totalDurationMs": 2330226
+    "totalDurationMs": 2430907,
+    "generatedAt": "2026-12-25T09:49:39+00:00",
+    "source": ".eir_tmp/selftest-transaction-netdiff-20261225-baseline.json"
   },
   "matrix": {
     "commit": "71ef29251b4d12c60572b77c2e09f887d1556064",

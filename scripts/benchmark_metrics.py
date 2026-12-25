@@ -91,8 +91,23 @@ def _load_latest_clean_matrix() -> dict[str, Any]:
     return _load_json(TMP / "matrix-real" / "matrix.json") or {}
 
 
+def _load_latest_selftest() -> tuple[dict[str, Any], str]:
+    candidates: list[tuple[str, Path, dict[str, Any]]] = []
+    paths = [TMP / "selftest-all.json", *TMP.glob("selftest-*.json")]
+    for path in paths:
+        doc = _load_json(path)
+        if not doc or not isinstance(doc.get("summary"), dict):
+            continue
+        candidates.append((str(doc.get("generatedAt") or ""), path, doc))
+    candidates.sort(key=lambda item: item[0])
+    if not candidates:
+        return {}, ""
+    _, path, doc = candidates[-1]
+    return doc, path.relative_to(ROOT).as_posix()
+
+
 def main() -> int:
-    selftest = _load_json(TMP / "selftest-all.json") or {}
+    selftest, selftest_source = _load_latest_selftest()
     matrix = _load_latest_clean_matrix()
     interception = _load_json(TMP / "interception-demo" / "report.json") or {}
     rollback = _load_json(TMP / "real-ad131m04-rollback.json") or {}
@@ -129,6 +144,8 @@ def main() -> int:
             "state": selftest.get("state"),
             "summary": selftest.get("summary"),
             "totalDurationMs": selftest.get("durationMs"),
+            "generatedAt": selftest.get("generatedAt"),
+            "source": selftest_source,
         },
         "matrix": {
             "commit": matrix.get("commit"),
