@@ -341,6 +341,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/21-答辩讲稿与实机补充演示.md](docs/21-答辩讲稿与实机补充演示.md) | 3 分钟答辩讲稿与 59 秒 EDA 实机补充片说明（补充片已合成，待上传） |
 | [docs/22-版本冻结清单.md](docs/22-版本冻结清单.md) | 稳定提交、标签解引用、bundle/证据 ZIP/视频/实机截图的 SHA-256 清单 |
 | [docs/23-干净环境复现.md](docs/23-干净环境复现.md) | 从冻结 bundle 建立干净检出的复现记录（无 Key、无 `.eir_tmp`、306 单测、run-all PASS/SKIP） |
+| [docs/24-ECO痛点访谈提纲.md](docs/24-ECO痛点访谈提纲.md) | 阶段 1 工程师访谈：统一 8 题、案例记录卡、四维打分与只读原型 Go/No-Go 判定 |
 | [docs/dashboard.html](docs/dashboard.html) · [docs/metrics.json](docs/metrics.json) | 静态验收看板（由实测数据生成）与指标 JSON（缺失项如实 `null`/`PENDING`） |
 
 ## 开发状态
