@@ -115,6 +115,63 @@ class BomDeltaTest(unittest.TestCase):
         self.assertEqual(changed["R2"], ["footprint"])
 
 
+class NetlistSemanticDiffTest(unittest.TestCase):
+    def test_endpoint_and_net_order_changes_are_equivalent(self):
+        before = make_snap(BASE)
+        after = make_snap(BASE)
+        after["nets"].reverse()
+        for net in after["nets"]:
+            net["endpoints"].reverse()
+            net["labels"].reverse()
+
+        result = diff.diff_snapshots(before, after)
+
+        self.assertEqual(result["nets"]["added"], [])
+        self.assertEqual(result["nets"]["removed"], [])
+        self.assertEqual(result["display_only"], [])
+        self.assertEqual(result["objects"], [])
+
+    def test_automatic_net_name_change_is_display_only(self):
+        before = make_snap({"R1": [("1", "N$1"), ("2", "GND")]})
+        after = make_snap({"R1": [("1", "N$2"), ("2", "GND")]})
+
+        result = diff.diff_snapshots(before, after)
+
+        self.assertEqual(result["nets"]["added"], [])
+        self.assertEqual(result["nets"]["removed"], [])
+        renamed_identity = next(
+            net["identity"] for net in before["nets"] if net["endpoints"] == ["R1.1"]
+        )
+        self.assertEqual(
+            result["display_only"],
+            [{"identity": renamed_identity, "before": ["N$1"], "after": ["N$2"]}],
+        )
+        self.assertEqual(diff.minimality(before, after)["state"], "PASS")
+
+    def test_moved_pin_is_located_on_added_and_removed_net_endpoints(self):
+        before = make_snap(BASE)
+        changed_parts = {ref: list(entries) for ref, entries in BASE.items()}
+        changed_parts["R2"][1] = ("2", "GND")
+        after = make_snap(changed_parts)
+
+        result = diff.diff_snapshots(before, after)
+
+        added_endpoints = {
+            endpoint for net in result["nets"]["added"] for endpoint in net["endpoints"]
+        }
+        removed_endpoints = {
+            endpoint for net in result["nets"]["removed"] for endpoint in net["endpoints"]
+        }
+        self.assertIn("R2.2", added_endpoints)
+        self.assertIn("R2.2", removed_endpoints)
+        self.assertTrue(
+            any(
+                obj.get("kind") == "net" and "R2.2" in obj.get("endpoints", [])
+                for obj in result["objects"]
+            )
+        )
+
+
 class MinimalityTest(unittest.TestCase):
     def test_untouched_components_and_extended_nets_pass(self):
         before = make_snap(BASE)
