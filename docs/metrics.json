@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-24T17:19:37+00:00",
+  "generatedAt": "2026-12-25T07:03:17+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "selftest": {
     "state": "PASS",
@@ -13,7 +13,7 @@
     "totalDurationMs": 2330226
   },
   "matrix": {
-    "commit": "dacbc5159b847f82fbc4b0fe4059bf472e497401",
+    "commit": "71ef29251b4d12c60572b77c2e09f887d1556064",
     "state": "PASS",
     "workingTreeDirty": false,
     "baselineMet": true,
@@ -29,8 +29,8 @@
         "state": "PASSED",
         "passed": true,
         "rounds": 1,
-        "totalDurationMs": 261607,
-        "aiPlanDurationMs": 88600
+        "totalDurationMs": 227681,
+        "aiPlanDurationMs": 69394
       },
       {
         "case": "T1-indicator",
@@ -38,8 +38,8 @@
         "state": "PASSED",
         "passed": true,
         "rounds": 1,
-        "totalDurationMs": 237235,
-        "aiPlanDurationMs": 94648
+        "totalDurationMs": 237856,
+        "aiPlanDurationMs": 62041
       }
     ]
   },

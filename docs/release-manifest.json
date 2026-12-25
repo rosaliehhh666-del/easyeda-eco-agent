@@ -1,0 +1,57 @@
+{
+  "schema": "delta-release-manifest/v1",
+  "status": "candidate",
+  "submission_commit": "71ef29251b4d12c60572b77c2e09f887d1556064",
+  "feature_baseline": "9f6a41bd2b739f851bb67d22dbaa59cab13477fe",
+  "unit_tests": {
+    "passed": 314,
+    "command": "uv run python -m unittest discover -s tests",
+    "verified_on_submission_commit": true
+  },
+  "selftest": {
+    "passed": 36,
+    "total": 36,
+    "verified_at": "2026-12-23",
+    "evidence": "docs/07-API核实记录.md#api-32",
+    "verified_on_submission_commit": false
+  },
+  "matrix": {
+    "commit": "71ef29251b4d12c60572b77c2e09f887d1556064",
+    "working_tree_dirty": false,
+    "case_set_sha256": "b78f52f4d0f527610265268e250a2d2df80dd1493bc916e6b63eb415c3da683e",
+    "state": "PASS",
+    "total": 2,
+    "passed": 2,
+    "providers": [
+      "deepseek-v4-pro",
+      "kimi-k3.1-pro"
+    ],
+    "baseline_met": true,
+    "bonus_met": false,
+    "matrix_json_sha256": "D9991F741D1615E919BBDEAD8209E9C00437E6649B3B312A3EDA858F065C59B4",
+    "local_evidence": ".eir_tmp/matrix-deepseek-kimi-clean-71ef292/matrix.json"
+  },
+  "videos": [
+    {
+      "file": "easyeda-eco-agent-demo-v4.mp4",
+      "sha256": "DFC227D86D6FB4E1301E8F2DCC72C57BBF2972F62934E25B8D08F58BD5A3FCF7",
+      "uploaded": false,
+      "url": null
+    },
+    {
+      "file": "easyeda-eco-agent-demo-eda-supplement.mp4",
+      "sha256": "C0382E29608E2CD8A88C6F68B42AEB3044F829D5C5D44CA459BEAAC290A9424F",
+      "uploaded": false,
+      "url": null
+    }
+  ],
+  "bundle": {
+    "file": "easyeda-eco-agent-submission-20261225-71ef292.bundle",
+    "size_bytes": 806250,
+    "sha256": "56AC6E1276018D1EAA62B2069A267227637A6B49A93B9C3AE8E94C0E43BBE850",
+    "verified": true,
+    "commit": "71ef29251b4d12c60572b77c2e09f887d1556064"
+  },
+  "final_tag": null,
+  "public_submission_url": null
+}

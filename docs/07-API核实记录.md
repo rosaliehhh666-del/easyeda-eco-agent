@@ -1170,7 +1170,7 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - `cases/real-ad131m04/demo_interception.py`（在临时副本上运行，原工程/`src/eir/` 不改）：5 类 AI 错误操作 → **5/5 全部拦截**，输出 `.eir_tmp/interception-demo/report.json|md`：
   - S1 误改 R17 → 白名单拦截（`offline-plan-gate`）；S2 意外改 J5 封装 → `protected=FAIL`；S3 断开 R15.1 时钟 → `RG-CLOCK` FAIL；S4 写入后 readback_mismatch → 自动回滚（`restoredRawHash == baseline.raw`）；S5 基线被外部改动（+1 字节）→ `E_BASELINE_DRIFT` 零写入。
 - `scripts/benchmark_metrics.py` → `docs/metrics.json`（selftest / matrix / realBoards / interceptionDemo / realLlm；缺失项如实 `null`/`PENDING`，不编造）；`scripts/build_dashboard.py` → `docs/dashboard.html` 自包含静态看板。
-- 当前状态（2026-12-25 重建）：AD131M04（候选 A/B、真实 LLM 两家）、POWER、回滚、拦截演示均已入看板；矩阵自动采用最新干净工作区记录（`dacbc51` 的 DeepSeek + Kimi 同版 2/2，`baselineMet=true`），第三家 GLM 因 HTTP 429 余额不足如实标为未通过（`bonusMet=false`，见 API-41/43）。
+- 当前状态（2026-12-25 重建）：AD131M04（候选 A/B、真实 LLM 两家）、POWER、回滚、拦截演示均已入看板；矩阵自动采用最新干净工作区记录（`71ef292` 的 DeepSeek + Kimi 同版 2/2，`baselineMet=true`），第三家 GLM 因 HTTP 429 余额不足如实标为未通过（`bonusMet=false`，见 API-41/44）。
 
 ---
 
@@ -1268,3 +1268,11 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - **总体**：exit 0，`ok=true / state=PASS`；`total=2, passed=2, failed=0`，`providersPassedAllCases=[deepseek-v4-pro, kimi-k3.1-pro]`，`minProviders=2`，`baselineMet=true`，`bonusMet=false`。
 - **逐格**：DeepSeek V4 Pro：`PASSED`，1 轮 `COMMITTED`，真实调用 88.6s，无 `stderrTail` 回退告警。Kimi K3.1 Pro：`PASSED`，1 轮 `COMMITTED`，真实调用 94.6s，无 `stderrTail` 回退告警。两格均符合 BOM `add=2, remove=0, replace=0`。
 - **产物**：`.eir_tmp/matrix-deepseek-kimi-clean-dacbc51/matrix.json` 及逐格日志。该结果满足当前 T1 案例集上的 M1 两家同版本验证；不包含 GLM，三家兼容性 bonus 仍未达成。GLM 此前同跑遇 HTTP 429 的记录保留在 API-41。
+
+## API-44 · 71ef292 最终候选版本 DeepSeek + Kimi clean 矩阵（2026-12-25）
+
+- **命令**：`uv run eir matrix --cases cases/ --providers providers.three.yaml --provider deepseek-v4-pro --provider kimi-k3.1-pro --record --out .eir_tmp/matrix-deepseek-kimi-clean-71ef292 --min-providers 2 --require-baseline`。
+- **基线与案例集**：commit `71ef29251b4d12c60572b77c2e09f887d1556064`，`workingTreeDirty=false`；T1 caseSet SHA-256 `b78f52f4d0f527610265268e250a2d2df80dd1493bc916e6b63eb415c3da683e`。
+- **总体**：exit 0，`ok=true / state=PASS`；`total=2, passed=2, failed=0`，`providersPassedAllCases=[deepseek-v4-pro, kimi-k3.1-pro]`，`minProviders=2`，`baselineMet=true`，`bonusMet=false`。
+- **逐格**：DeepSeek V4 Pro：`PASSED`，首轮 `COMMITTED`，真实调用 69.394 秒，无 fallback 告警；Kimi K3.1 Pro：`PASSED`，首轮 `COMMITTED`，真实调用 62.041 秒，无 fallback 告警。两格 BOM 均为 `add=2, remove=0, replace=0`。
+- **产物**：`.eir_tmp/matrix-deepseek-kimi-clean-71ef292/matrix.json`（SHA-256 `D9991F741D1615E919BBDEAD8209E9C00437E6649B3B312A3EDA858F065C59B4`）及逐格日志。该结果满足当前 T1 案例集上的 M1 两家同版本验证；不包含 GLM，三家兼容性 bonus 仍未达成，GLM HTTP 429 旧诊断见 API-41。
