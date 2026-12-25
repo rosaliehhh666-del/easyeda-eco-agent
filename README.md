@@ -1,14 +1,14 @@
 # easyeda-eco-agent
 
-> **Delta · 原理图增量改版 Agent** —— 在已有原理图上做最小改动，自己检查、自己修正，直到电路真的对；失败可回滚，全程可离线重放。
+> **Delta · 原理图增量改版 Agent** —— 在已有原理图上按显式约束提出最小改动、校验并留证；失败可回滚，全程可离线重放。
 
 `#嘉立创EDA AI生态热身赛`
 
 ## 30 秒看懂这个项目
 
-**它是什么**：给已经画好的电路原理图做"小手术"的 AI 助手。你说一句「给 3V3 再加一路电源指示灯」「把这 6 个电阻从 33Ω 改成 22Ω」，它生成一份改动清单，只动最小范围的原理图，然后**自己检查、自己纠错、留下证据**。
+**它是什么**：给已经画好的电路原理图做"小手术"的 AI 助手。你说一句「给 3V3 再加一路电源指示灯」「把这 6 个电阻从 33Ω 改成 22Ω」，它生成一份改动清单，只动最小范围的原理图，再按用户声明的约束检查、纠错并留下证据。
 
-**为什么需要它**：改版比新建更常发生，但风险不在"画"，在三件事——**漏改**、**误改**（动到别的器件或关键封装）、**连上了但电路不对**（例如 LED 直接并在电源两端、少了限流电阻）。从零生成整板的 AI 没有基线，改错了也难判断。
+**它针对什么风险**：已有设计发生 ECO 时，风险可能包括**漏改**、**误改**（动到非目标器件或受保护属性）、以及**违反已声明的电路意图**（例如规则要求串联限流电阻，却出现旁路）。这里描述的是项目要处理的风险类型，不代表其发生频率已由外部用户研究证明。
 
 **它凭什么让工程师放心**：
 1. **只改该改的**：改动前有"改动清单 + 保护对象"，改别的器件或关键封装会被当场拦下；
@@ -16,15 +16,15 @@
 3. **改坏能恢复**：任一步失败自动回滚，回滚后工程与原始文件逐字节一致；
 4. **全程可复现**：改动记录可离线重放，评委**不需要模型或 API Key**。
 
-**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· AD131M04 新增 TP1 结构性案例（DeepSeek Chat 真实模型额外 1 次 PASS）· 事务故障恢复与网表语义测试已补齐 · 当前全量单元测试 **322 passed** · 本次 selftest **33 PASS / 0 FAIL / 3 SKIP**（默认配置无真实模型 provider；历史配置下 36/36 见 API-32）· 5/5 故意犯错全部被拦截 · 回滚后哈希一致。新增快照脚手架冷启动试跑：16 器件、34 条连接断言、回归 2/2 PASS（草稿仍需工程师审阅）。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
+**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· AD131M04 新增 TP1 结构性案例（DeepSeek Chat 真实模型额外 1 次 PASS）· 事务故障恢复与网表语义测试已补齐 · 当前工作区全量单元测试 **324 passed** · 新增自然语言边界集 **14/14 安全拒绝、零写入**（相关 selftest 5/5 PASS；未调用真实模型，模型追问行为不在本次结论内）· 最近一次全量 selftest 为 33 PASS / 0 FAIL / 3 SKIP（默认配置无真实模型 provider；历史配置下 36/36 见 API-32）。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
 
 > **术语一句话版（正文仍用精确术语，这里给评委/新读者）**：**变更单（changeset）**= 给编辑器的改动清单；**blocks / 意图断言**= 你声明的「哪些器件属于哪块电路、必须满足什么条件」；**四哈希**= 原始文件 / 电路连接 / 设计意图 / 受保护对象的 4 个指纹；**三证**= 读回、落盘哈希、独立网表三重验证；**回滚**= 失败自动恢复原样；**selftest**= 把验收表逐条真跑一遍。
 
-> **当前状态（2026-12-25）**：最新测试提交 `d1d16af` 已推送至 `origin/main`；全量单测 **322 passed**；本次 `selftest --all` **33 PASS / 0 FAIL / 3 SKIP**（M1–M3 因默认 `providers.yaml` 仅配置离线模板而跳过）；历史配置下的 **36/36** 记录仍保留于 API-32，不作为本次结果。`cases/run-all.sh` 本次 PASS，AD131M04 与 POWER 两个真实板案例均实际执行（POWER 的既有跨页 VBUS 全局告警按案例判据处理）。2 块真实板 + 真实模型端到端 4 次 PASS；TP1 结构案例；5/5 错误拦截；clean commit `71ef292` 上 DeepSeek V4 Pro + Kimi K3.1 Pro 同版 T1 矩阵 **2/2 PASS**（`baselineMet=true`；三家 `bonusMet=false`，GLM 余额 HTTP 429 未恢复）；`eir scaffold` 冷启动试跑（16 器件 / 34 断言 / 回归 2/2）；v4 主片（3:28）+ 59 秒 EDA 实机补充片已归档，**待上传 B 站并回填链接**。冻结复现包的 **306 passed** 是历史数据，详见 [`docs/22-版本冻结清单.md`](docs/22-版本冻结清单.md)。判据 → 命令 → 证据的逐项映射见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md)。
+> **当前状态（2026-12-25）**：已推送基线为 `e498eef`；当前工作区新增 planner 冲突拒绝和边界用例，尚未提交。全量单测 **324 passed**；自然语言边界集 **14/14** 拒绝且项目副本零写入，相关 selftest G2/G10/G17/E1/E6 **5/5 PASS**。最近一次全量 selftest（在本次 planner 变更前）为 **33 PASS / 0 FAIL / 3 SKIP**（M1–M3 因默认 `providers.yaml` 仅配置离线模板而跳过）；历史 **36/36** 仍仅指 API-32 记录。边界集为离线 built-in planner 的行为测试，不代表真实大模型已学会追问或拒绝。2 块真实板 + 真实模型端到端 4 次 PASS；TP1 结构案例；5/5 错误拦截；clean commit `71ef292` 上 DeepSeek V4 Pro + Kimi K3.1 Pro 同版 T1 矩阵 **2/2 PASS**；视频仍待上传 B 站并回填链接。详见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md)。
 
 | 验收项 | 结果 | 证据 |
 |---|---|---|
-| 单元测试 | **当前提交 322 passed**（冻结复现包 306 passed 为历史基线） | `uv run python -m unittest discover -s tests` |
+| 单元测试 | **当前工作区 324 passed**（冻结复现包 306 passed 为历史基线） | `uv run python -m unittest discover -s tests` |
 | 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、**真实板 AD131M04**（50 器件，SPI 串阻 R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护（8/8），tx `COMMITTED` / verify 6/6 PASS）、**第二块真实板 POWER**（6 页电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7、tx `COMMITTED`）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…37；一键 `bash cases/run-all.sh`（真实板本地无工程时自动 SKIP） |
 | **真实模型端到端改真实板（跨板）** | **2 块真实板 × 2 家真实模型 = 4 次 PASS**（`run_llm.py`，**均不使用 spec.json**，仅 `eir-llm-provider` → 白名单/断言/verify；`src/eir/` 零改动）：`AD131M04`（DeepSeek `deepseek-chat`、GLM `glm-5.3-flash`：各 2 轮有界自修复，六段全绿，intent 11/11、regression 5/5、protected 8/8、`bomDelta changed=6`）；`POWER`（DeepSeek、GLM 各 2 轮，`tx=COMMITTED`、`expected_changes=MATCH`、intent 13/13、regression 4/4、protected 7/7、`bomDelta changed=3`；`global` 仅基线既有跨页 `VBUS` 告警） | `docs/07` API-35/37；`docs/13` §10、§10.1 |
 | **真实结构性案例（AD131M04 TP1）** | 在 `3.3V_A` 新增测试点 TP1；真实模型 DeepSeek Chat 首轮计划通过白名单，`tx=COMMITTED`，verify 六段全 PASS（intent 11/11、regression 5/5、protected 8/8），应用后独立快照确认库器件和单针网络 | `cases/real-ad131m04-tp1/`；`docs/07` API-39；`docs/13` §12 |
@@ -41,14 +41,16 @@
 
 一块板子已经画完、甚至已经下过单。这时需求变了：加个指示灯、换个供电电压、砍掉一个功能块。
 
-现有的 AI 硬件工具几乎都在做「一句话生成一块新板」。但工程师真实工作里，**改版远比新建频繁**，而改版最难的不是画，是回答四个问题：
+EDA 工具已有设计变更能力，并非没有 ECO：例如 [Altium Designer 文档](https://www.altium.com/documentation/altium-designer/sch-pcb)介绍了原理图/PCB 比较、ECO 生成、校验与执行；[KiCad 文档](https://docs.kicad.org/9.0/en/eeschema/eeschema.html#schematic-to-pcb)介绍了原理图与 PCB 的正向/反向注释，且包含 ERC。Delta 不替代这些功能，也不声称它们缺少变更同步。
+
+本项目探索的是一个更窄的补充环节：对本地 `.eprj3` 原理图改动，把请求对应的允许范围、用户声明的意图/回归约束与实际差异一起检查并留证。要回答的问题是：
 
 1. 该改的地方改全了吗？
 2. 不该动的地方真的没动吗？
-3. 改完的电路**电气上真的对吗**？
+3. 改动是否仍满足用户**明确声明的设计意图与回归约束**？
 4. 怎么证明？
 
-第 3 个问题是本项目与同类作品的分界点。**连上了不等于连对了**——LED 直连 3V3 也能通过所有几何检查，但少了限流电阻。
+Delta 只能判定已有规则能表达的约束；它不独立证明电气等效、模拟性能或整机安全。比如，LED 的限流要求必须由工程师显式建模为约束，验证通过也不等于替工程师作出电气设计批准。
 
 本项目只做原理图域；只支持**本地文件夹 `.eprj3` 工程**；不做 PCB、不做从零生成。（PCB-ECO 已做时间盒探测，结论见 [`docs/16-PCB-ECO探测报告.md`](docs/16-PCB-ECO探测报告.md)：`importChanges` 会清除 PCB-only 焊盘网络，暂不纳入主链路。）
 
