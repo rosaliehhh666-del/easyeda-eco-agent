@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from eir import assertions, changeset, cli, errors, executor, snapshot
 
@@ -156,6 +157,245 @@ class BackupRestoreTests(unittest.TestCase):
                 executor.restore_project(project, Path(tmp) / "nope")
             self.assertEqual(ctx.exception.code, errors.E_ROLLBACK_FAILED)
             self.assertEqual(ctx.exception.exit_code, errors.EXIT_ROLLBACK_FAILED)
+
+
+class ApplyTransactionFailureTests(unittest.TestCase):
+    def _before_snapshot(self, project: Path) -> dict:
+        return {
+            "schema": "snapshot/v1",
+            "project": {"projectId": "p"},
+            "schematic": {"name": "Schematic1", "page": "P1"},
+            "components": [],
+            "pins": [],
+            "nets": [],
+            "blocks": None,
+            "hashes": {
+                "raw": snapshot.raw_hash(project),
+                "semantic": "sha256:" + "a" * 64,
+                "intent": snapshot.hash_canonical(None),
+                "protected": snapshot.hash_canonical([]),
+            },
+        }
+
+    def _changeset(self, before: dict, *, postconditions: list[dict] | None = None) -> dict:
+        changeset_doc = _base_changeset(postconditions or [])
+        changeset_doc["baseline"].update(before["hashes"])
+        return changeset_doc
+
+    def _run_transaction(
+        self,
+        project: Path,
+        changeset_doc: dict,
+        client: mock.Mock,
+        *,
+        snapshot_reader: mock.Mock,
+        inject: str | None = None,
+        execute_session: object | None = None,
+        evaluate: object | None = None,
+    ) -> dict:
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch("eir.executor.LcedaCLI", return_value=client))
+            stack.enter_context(
+                mock.patch("eir.executor.snapshot.take_snapshot", side_effect=snapshot_reader)
+            )
+            stack.enter_context(
+                mock.patch(
+                    "eir.executor._open_prepared_session",
+                    return_value=(
+                        "session-1",
+                        {"projectId": "p", "schematicName": "Schematic1", "pageName": "P1"},
+                    ),
+                )
+            )
+            stack.enter_context(mock.patch("eir.executor.library_mod.preflight_changeset"))
+            if execute_session is not None:
+                stack.enter_context(
+                    mock.patch("eir.executor._execute_session_operations", side_effect=execute_session)
+                )
+            if evaluate is not None:
+                stack.enter_context(
+                    mock.patch("eir.executor.evaluate_postconditions", return_value=evaluate)
+                )
+            return executor.apply_transaction(
+                project,
+                changeset_doc,
+                backup_root=project.parent / "backups",
+                inject=inject,
+            )
+
+    def test_readback_failure_restores_after_operation_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "board"
+            _write_project(project)
+            before = self._before_snapshot(project)
+            client = mock.Mock()
+            client.exe = "test-cli"
+
+            def invoke(_session_id: str, _script: str, **_kwargs: object) -> dict:
+                (project / "sch" / "Schematic1" / "P1.esch2").write_text(
+                    "edited before readback failure\n", encoding="utf-8"
+                )
+                return {"ok": True, "action": "set_property"}
+
+            client.invoke.side_effect = invoke
+            with self.assertRaises(errors.EirError) as ctx:
+                self._run_transaction(
+                    project,
+                    self._changeset(before),
+                    client,
+                    snapshot_reader=mock.Mock(return_value=before),
+                    inject="readback_mismatch",
+                )
+
+            failure = ctx.exception
+            self.assertEqual(failure.code, errors.E_READBACK_MISMATCH)
+            self.assertNotEqual(failure.to_dict().get("state"), "COMMITTED")
+            self.assertEqual(failure.detail["terminal"], "rolled_back")
+            self.assertTrue(failure.detail["rolledBack"])
+            self.assertEqual(failure.detail["injected"], "readback_mismatch")
+            self.assertEqual(failure.detail["restoredRawHash"], before["hashes"]["raw"])
+            self.assertEqual(snapshot.raw_hash(project), before["hashes"]["raw"])
+
+    def test_persistence_failure_restores_after_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "board"
+            _write_project(project)
+            before = self._before_snapshot(project)
+            client = mock.Mock()
+            client.exe = "test-cli"
+            calls = 0
+
+            def invoke(_session_id: str, _script: str, **_kwargs: object) -> dict:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    (project / "sch" / "Schematic1" / "P1.esch2").write_text(
+                        "edited before persistence failure\n", encoding="utf-8"
+                    )
+                    return {"ok": True, "action": "set_property"}
+                return {"ok": False, "error": {"message": "injected persist failure"}}
+
+            client.invoke.side_effect = invoke
+            with self.assertRaises(errors.EirError) as ctx:
+                self._run_transaction(
+                    project,
+                    self._changeset(before),
+                    client,
+                    snapshot_reader=mock.Mock(return_value=before),
+                )
+
+            failure = ctx.exception
+            self.assertEqual(failure.code, errors.E_PERSIST_FAILED)
+            self.assertEqual(failure.detail["terminal"], "rolled_back")
+            self.assertEqual(failure.detail["changesetFailure"]["code"], errors.E_PERSIST_FAILED)
+            self.assertEqual(failure.detail["restoredRawHash"], before["hashes"]["raw"])
+            self.assertEqual(snapshot.raw_hash(project), before["hashes"]["raw"])
+
+    def test_post_apply_snapshot_failure_restores_after_persist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "board"
+            _write_project(project)
+            before = self._before_snapshot(project)
+            client = mock.Mock()
+            client.exe = "test-cli"
+
+            def execute_session(*_args: object, project_root: Path, **_kwargs: object) -> dict:
+                (project_root / "sch" / "Schematic1" / "P1.esch2").write_text(
+                    "edited before post-apply snapshot failure\n", encoding="utf-8"
+                )
+                return {"ok": True}
+
+            with self.assertRaises(errors.EirError) as ctx:
+                self._run_transaction(
+                    project,
+                    self._changeset(before),
+                    client,
+                    snapshot_reader=mock.Mock(
+                        side_effect=[before, RuntimeError("injected snapshot failure")]
+                    ),
+                    execute_session=execute_session,
+                )
+
+            failure = ctx.exception
+            self.assertEqual(failure.code, errors.E_OPERATION_FAILED)
+            self.assertEqual(failure.detail["stage"], "snapshot_after")
+            self.assertEqual(failure.detail["terminal"], "rolled_back")
+            self.assertEqual(failure.detail["restoredRawHash"], before["hashes"]["raw"])
+            self.assertEqual(snapshot.raw_hash(project), before["hashes"]["raw"])
+
+    def test_postcondition_failure_restores_and_reports_failed_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "board"
+            _write_project(project)
+            before = self._before_snapshot(project)
+            after = copy.deepcopy(before)
+
+            def execute_session(*_args: object, project_root: Path, **_kwargs: object) -> dict:
+                (project_root / "sch" / "Schematic1" / "P1.esch2").write_text(
+                    "edited before failed validation\n", encoding="utf-8"
+                )
+                after["hashes"]["raw"] = snapshot.raw_hash(project_root)
+                return {"ok": True}
+
+            client = mock.Mock()
+            client.exe = "test-cli"
+            cs = self._changeset(
+                before,
+                postconditions=[
+                    {"type": "bom_delta", "expect": {"add": 0, "remove": 0, "replace": 0}}
+                ],
+            )
+            failed_check = [
+                {"type": "bom_delta", "state": "FAIL", "evidence": {"reason": "injected"}}
+            ]
+            with self.assertRaises(errors.EirError) as ctx:
+                self._run_transaction(
+                    project,
+                    cs,
+                    client,
+                    snapshot_reader=mock.Mock(side_effect=[before, after]),
+                    execute_session=execute_session,
+                    evaluate=failed_check,
+                )
+
+            failure = ctx.exception
+            self.assertEqual(failure.code, errors.E_POSTCONDITION_FAILED)
+            self.assertEqual(failure.detail["terminal"], "rolled_back")
+            self.assertEqual(failure.detail["nonPassing"][0]["type"], "bom_delta")
+            self.assertEqual(failure.detail["restoredRawHash"], before["hashes"]["raw"])
+            self.assertEqual(snapshot.raw_hash(project), before["hashes"]["raw"])
+
+    def test_rollback_failure_keeps_backup_and_reports_manual_recovery_terminal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "board"
+            _write_project(project)
+            before = self._before_snapshot(project)
+            client = mock.Mock()
+            client.exe = "test-cli"
+
+            def invoke(_session_id: str, _script: str, **_kwargs: object) -> dict:
+                (project / "sch" / "Schematic1" / "P1.esch2").write_text(
+                    "edited before rollback failure\n", encoding="utf-8"
+                )
+                return {"ok": False, "error": {"code": "E_OPERATION_FAILED", "message": "injected"}}
+
+            client.invoke.side_effect = invoke
+            with self.assertRaises(errors.EirError) as ctx:
+                self._run_transaction(
+                    project,
+                    self._changeset(before),
+                    client,
+                    snapshot_reader=mock.Mock(return_value=before),
+                    inject="rollback_fail",
+                )
+
+            failure = ctx.exception
+            backup_dir = Path(failure.detail["backupDir"])
+            self.assertEqual(failure.code, errors.E_ROLLBACK_FAILED)
+            self.assertEqual(failure.detail["terminal"], "rollback_failed")
+            self.assertTrue(backup_dir.is_dir())
+            self.assertTrue((backup_dir / "manifest.json").is_file())
+            self.assertNotEqual(snapshot.raw_hash(project), before["hashes"]["raw"])
 
 
 class OperationScriptTests(unittest.TestCase):
