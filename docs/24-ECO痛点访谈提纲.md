@@ -179,6 +179,19 @@
 | [21ic 原理图与 BOM 讨论](https://bbs.21ic.com/icview-3529109-1-1.html) | 用户补充称已抓取正文和回复：发帖人自述 ADC 分压电阻 10K→4.7K→10K 后 BOM 未同步，以及晶振封装 3225→2520 而 BOM 未更新、导致重新打样约一周；回复提到逐版比较 BOM，以及用 Excel 关联原理图与 BOM 值并自动标红。 | 2026-12-26 16:45 独立复取成功：页面可正常读取，发帖人 happypcb（2026-08-11）自述 ADC 分压电阻 10K→4.7K→10K、BOM 仍为第一版 10K，以及晶振 3225 改 2520 后采购仍按旧 BOM 导致重新打样约一周；回复者治愈糖果屋（2026-09-16）称团队用同一 Excel 关联原理图与 BOM、改值自动标红。内容与用户此前提供的摘要一致。属于帖子作者/回复者自述的轶事材料，不是审计过的工程记录或发生率数据，也不计入真实访谈人数。 |
 | [Beyond PLM：AI 与工程变更审批](https://beyondplm.com/2026/12/13/2026-12-14-ai-engineering-change-approval-bottleneck/) | 作者讨论工程变更审批与证据整理，并明确将 AI 使审批拥堵加剧称为待验证假设。 | 跨行业评论和假设，不是电子硬件用户研究；不用于证明 Delta 的市场需求。 |
 
+**2026-12-26 16:45 补充独立复取的公开帖子**（全部为可打开页面；只作轶事与访谈追问线索，不计入受访者人数或发生率，也不替代脱敏工程材料）
+
+| 来源 | 独立复取到的内容 | 使用边界 |
+|---|---|---|
+| [TI E2E · LMX2572LPEVM R2_LF 330Ω vs 68Ω](https://e2e.ti.com/support/clock-timing-group/clock-and-timing/f/clock-timing-forum/1072174/lmx2572lpevm-r2_lf-eguals-not-330-ohm-as-in-user-s-guide) | 用户实测 R2_LF 为 68Ω 而指南写 330Ω；TI 员工回复"schematics are correct. However, the BOMs are not"，称工具从原理图生成 BOM 出问题，已修复并对后续 EVM 签发 ECO | 厂商确认的"原理图正确、BOM 错"个案；不是 ECO 流程记录，无发生率意义 |
+| [TI E2E · TMDSSOLARPEXPKIT resistors](https://e2e.ti.com/administrators1/f/1/t/820434) | 用户发现 R9/R10 原理图 9k、板上 4.53k，R15/R18/R19/R20 原理图 20k、板上 10k；TI 回复以 BOM 和板为准、原理图可能未更新，旧工具靠手工同步，新设计用 Altium 自动 BOM 强制从原理图改 | 早期工具手工同步导致原理图落后于 BOM 的厂商个案；约 7 年前，不代表当前工具 |
+| [21ic · 又遇 485 问题（结贴）](https://bbs.21ic.com/icview-3292244-1-1.html) | 2023-03 楼主排查 485 发送全 00；结论为原理图转 PCB 网表时漏了 C44、板上无此件；手工补 C44 后两路均恢复（"在画板时如果仔细检查其实是可以发现问题的"） | 第一人称"转网表漏元件"个案；归因软件的判断未独立核实，非 ECO 审批场景 |
+| [EEVblog · What's the stupidest reason you've had to respin a board?](https://www.eevblog.com/forum/eda/whats-the-stupidest-reason-youve-had-to-respin-a-board/) | 2025-11 帖：多人自述连接器引脚反接（"No tool for checking on this kind of error, but yourself"）、PowerPC 地址 A-1/A0 在评审中被发现但更正遗失、有评审者自述 "did the review and missed the issue" 等 | 论坛自述集合，反映人审与 DRC 的盲区；非 ECO 专门，无工程材料 |
+| [数码之家 · 免费打个 PCB 样，竟然画错了](https://www.mydigit.cn/thread-488338-1-1.html) | 2024-12 发帖人照 TI 参考图绘制，回板测 C17 与 GND 开路，发现两处未放 GND 网络端子；自称检查几遍未发现，最后重做 | 第一人称自检漏错个案；属新建板，不是改版 ECO |
+| [EasyEDA 论坛旧帖 · Component values not updating in PCB editor](https://easyeda.com/forum/topic/Component-values-not-updating-in-PCB-editor-cb3c61c8d57c439f8c3b92cf28c7c8c7) | 约 8 年前：改原理图电阻值后 Import Changes 不刷新 PCB 中的值（除非旋转器件），当时官方确认 bug，后续回复称 BOM 以原理图为准 | 旧版本历史个案，不能代表当前嘉立创 EDA 行为；只作"改值可能未传递"的历史线索 |
+
+**检索结论（不夸大）**：公开帖能支持"原理图与 BOM/板不一致"和"人审、DRC 会漏"这两类事实存在；但**没有找到**与 P1 自述同型的公开个案（同一 LDO 跨页实例、软启动电容未同步、diff 列出了变化却被略过），也没有找到"只读验收/写入授权"的第一人称描述。上述帖子不改变 §5 判定，也不能补足 P1 缺失的脱敏材料。另：检索中遇到的 `jiepei.com` / `jlcfans.com` 设计与问答页、CSDN 版本管理故事号、微信营销号 checklist 等无署名可核来源、疑似批量生成或营销内容，未纳入本表。
+
 ### 对提纲与原型的影响
 
 1. **把元件属性/BOM列为明确探查项**：不只问网络连接，也问值、制造商/供应商料号、封装及原理图与交付 BOM 是否一致。先问真实发生过什么，再用这些字段作追问提示。
