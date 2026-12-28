@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-25T15:00:27+00:00",
+  "generatedAt": "2026-12-28T07:44:17+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "selftest": {
     "state": "SKIP",
@@ -15,13 +15,14 @@
     "source": ".eir_tmp/selftest-transaction-netdiff-20261225-baseline.json"
   },
   "matrix": {
-    "commit": "71ef29251b4d12c60572b77c2e09f887d1556064",
+    "commit": "3bca1cff335b1203f83f05b154cddd2a449598c0",
     "state": "PASS",
     "workingTreeDirty": false,
     "baselineMet": true,
-    "bonusMet": false,
+    "bonusMet": true,
     "providersPassed": [
       "deepseek-v4-pro",
+      "glm-5.3-flash",
       "kimi-k3.1-pro"
     ],
     "cells": [
@@ -31,8 +32,17 @@
         "state": "PASSED",
         "passed": true,
         "rounds": 1,
-        "totalDurationMs": 227681,
-        "aiPlanDurationMs": 69394
+        "totalDurationMs": 323625,
+        "aiPlanDurationMs": 75193
+      },
+      {
+        "case": "T1-indicator",
+        "provider": "glm-5.3-flash",
+        "state": "PASSED",
+        "passed": true,
+        "rounds": 1,
+        "totalDurationMs": 216480,
+        "aiPlanDurationMs": 87642
       },
       {
         "case": "T1-indicator",
@@ -40,10 +50,16 @@
         "state": "PASSED",
         "passed": true,
         "rounds": 1,
-        "totalDurationMs": 237856,
-        "aiPlanDurationMs": 62041
+        "totalDurationMs": 220610,
+        "aiPlanDurationMs": 63132
       }
-    ]
+    ],
+    "total": 3,
+    "passed": 3,
+    "failed": 0,
+    "caseSetSha256": "b78f52f4d0f527610265268e250a2d2df80dd1493bc916e6b63eb415c3da683e",
+    "matrixJsonSha256": "64A60A832A34F9CF1E3A4FFC9D8B9D92BEBB734D91EE80F6B50B0EF136AAC224",
+    "source": ".eir_tmp/matrix-three-20261228/matrix.json"
   },
   "realBoards": {
     "AD131M04": {

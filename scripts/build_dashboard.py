@@ -2,8 +2,8 @@
 """Generate a self-contained, single-page static HTML competition dashboard.
 
 Strictly populated from real verified data in `docs/metrics.json` and
-`cases/real-ad131m04/baseline/manifest.json` — unfinished items (e.g. the
-3rd vendor GLM blocked by quota HTTP 429) are shown honestly as PENDING.
+`cases/real-ad131m04/baseline/manifest.json` — unfinished items are shown
+honestly as PENDING.
 """
 from __future__ import annotations
 
@@ -190,16 +190,9 @@ def main() -> int:
         </thead>
         <tbody>
           {cell_rows}
-          <tr>
-            <td>T1-indicator</td>
-            <td><code>glm-5.3-flash</code></td>
-            <td><span class="badge pending">未通过：HTTP 429 余额不足</span></td>
-            <td>-</td>
-            <td>-</td>
-          </tr>
         </tbody>
       </table>
-      <p class="sub">矩阵取自干净工作区的最新记录（commit {_esc((mx.get('commit') or '')[:7])}，workingTreeDirty={_esc(mx.get('workingTreeDirty'))}）；三家同跑历史记录：DeepSeek PASS、GLM HTTP 429、Kimi 当次缺 Key 被 E_PROVIDER_FALLBACK 拦截（docs/07 API-41/43）。</p>
+      <p class="sub">矩阵取自干净工作区的最新记录（commit {_esc((mx.get('commit') or '')[:7])}，workingTreeDirty={_esc(mx.get('workingTreeDirty'))}）；旧失败诊断保留于 docs/07 API-41，不代表当前矩阵结果。</p>
     </section>
 
     <section>

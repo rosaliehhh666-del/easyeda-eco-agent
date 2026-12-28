@@ -1170,7 +1170,7 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - `cases/real-ad131m04/demo_interception.py`（在临时副本上运行，原工程/`src/eir/` 不改）：5 类 AI 错误操作 → **5/5 全部拦截**，输出 `.eir_tmp/interception-demo/report.json|md`：
   - S1 误改 R17 → 白名单拦截（`offline-plan-gate`）；S2 意外改 J5 封装 → `protected=FAIL`；S3 断开 R15.1 时钟 → `RG-CLOCK` FAIL；S4 写入后 readback_mismatch → 自动回滚（`restoredRawHash == baseline.raw`）；S5 基线被外部改动（+1 字节）→ `E_BASELINE_DRIFT` 零写入。
 - `scripts/benchmark_metrics.py` → `docs/metrics.json`（selftest / matrix / realBoards / interceptionDemo / realLlm；缺失项如实 `null`/`PENDING`，不编造）；`scripts/build_dashboard.py` → `docs/dashboard.html` 自包含静态看板。
-- 当前状态（2026-12-25 重建）：AD131M04（候选 A/B、真实 LLM 两家）、POWER、回滚、拦截演示均已入看板；矩阵自动采用最新干净工作区记录（`71ef292` 的 DeepSeek + Kimi 同版 2/2，`baselineMet=true`），第三家 GLM 因 HTTP 429 余额不足如实标为未通过（`bonusMet=false`，见 API-41/44）。
+- 2026-12-25 重建时的看板状态（历史）：AD131M04（候选 A/B、真实 LLM 两家）、POWER、回滚、拦截演示均已入看板；矩阵当时采用 `71ef292` 的 DeepSeek + Kimi 同版 2/2，第三家 GLM 因 HTTP 429 余额不足未通过（API-41/44）。当前三家矩阵结果见 API-45。
 
 ---
 
@@ -1247,7 +1247,7 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 | `glm-5.3-flash` | `INVALID` / `E_PROVIDER_FAILED` | 1 轮，未产出 changeset；约 23.6s | `HTTP 429 from https://open.bigmodel.cn/api/paas/v4/chat/completions: {"error":{"code":"1113","message":"余额不足或无可用资源包,请充值。"}}` | **额度不足，未完成** |
 | `kimi-k3.1-pro` | `INVALID` / `E_PROVIDER_FALLBACK` | 1 轮；约 25.2s | `warning: no API key configured for provider 'moonshot'; falling back to builtin offline template (not a real model call)` | **无 Key 回退被防护拦截；非真实调用，不计入** |
 
-- **结论**：本次三家矩阵**未通过**，只有 DeepSeek 1 家真实 PASS，`baselineMet=false`、`bonusMet=false`。此前 Kimi 独立 provider 运行真实 1/1 PASS（`matrix-kimi-20261224-temp1`，API-40）仍是单独记录；这次没有向三家矩阵进程提供 Moonshot Key。后续重跑需要智谱账户恢复额度，并在启动矩阵的同一 PowerShell 进程中设置有效 `EIR_MOONSHOT_API_KEY`，再以 `--min-providers 3` 运行和核对逐格日志。仓库一键入口与 Key 导出脚本见 `docs/10` §3.5。
+- **结论**：本次三家矩阵**未通过**，只有 DeepSeek 1 家真实 PASS，`baselineMet=false`、`bonusMet=false`。此前 Kimi 独立 provider 运行真实 1/1 PASS（`matrix-kimi-20261224-temp1`，API-40）仍是单独记录；这次没有向三家矩阵进程提供 Moonshot Key。后续智谱额度恢复后的成功复测见 API-45。仓库一键入口与 Key 导出脚本见 `docs/10` §3.5。
 - **判定漏洞与修复**：`eir-llm-provider` 在真实 provider 缺 Key 时会告警并回退 offline 模板、以 exit 0 结束；`matrix` 原先只看 exit code，会把该格误记为 `PASSED`。已在 `src/eir/matrix.py` 增加 `_TEMPLATE_FALLBACK_SENTINEL` 检测：`kind: model` 的 provider 若 stderr 含 `falling back to builtin offline template`，判 `E_PROVIDER_FALLBACK`（cell INVALID），不再计入通过；`tests/test_matrix.py` 补对应单测（`tests.test_matrix` 17 项通过），加防护后全量单测 **311 passed**。最新三家复核已验证此防护生效；同目录旧分类被新结果取代。
 
 ---
@@ -1276,3 +1276,11 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - **总体**：exit 0，`ok=true / state=PASS`；`total=2, passed=2, failed=0`，`providersPassedAllCases=[deepseek-v4-pro, kimi-k3.1-pro]`，`minProviders=2`，`baselineMet=true`，`bonusMet=false`。
 - **逐格**：DeepSeek V4 Pro：`PASSED`，首轮 `COMMITTED`，真实调用 69.394 秒，无 fallback 告警；Kimi K3.1 Pro：`PASSED`，首轮 `COMMITTED`，真实调用 62.041 秒，无 fallback 告警。两格 BOM 均为 `add=2, remove=0, replace=0`。
 - **产物**：`.eir_tmp/matrix-deepseek-kimi-clean-71ef292/matrix.json`（SHA-256 `D9991F741D1615E919BBDEAD8209E9C00437E6649B3B312A3EDA858F065C59B4`）及逐格日志。该结果满足当前 T1 案例集上的 M1 两家同版本验证；不包含 GLM，三家兼容性 bonus 仍未达成，GLM HTTP 429 旧诊断见 API-41。
+
+## API-45 · 三家模型 clean T1 矩阵（2026-12-28）
+
+- **命令**：`scripts\run-matrix-three.cmd -Out .eir_tmp\matrix-three-20261228`；实际执行 `uv run eir matrix --cases cases/ --providers providers.three.yaml --record --out .eir_tmp\matrix-three-20261228 --min-providers 3`。
+- **基线与案例集**：commit `3bca1cff335b1203f83f05b154cddd2a449598c0`，`workingTreeDirty=false`；T1 caseSet SHA-256 `b78f52f4d0f527610265268e250a2d2df80dd1493bc916e6b63eb415c3da683e`。
+- **总体**：exit 0，`ok=true / state=PASS`；`total=3, passed=3, failed=0`，三家均 `PASSED`，`baselineMet=true`、`bonusMet=true`。本次 `cases/matrix.yaml` 仅含 T1-indicator 一个矩阵案例，因此结论仅覆盖该案例集。
+- **逐格**：DeepSeek V4 Pro 323.625s、GLM-5.3-Flash 216.480s、Kimi K3.1 Pro 220.610s；均首轮 `COMMITTED`，BOM `add=2, remove=0, replace=0`，每格一次真实 provider call。三格 `providerCalls[].stderrTail` 均为空，没有离线模板回退告警。
+- **产物**：`.eir_tmp/matrix-three-20261228/matrix.json`（SHA-256 `64A60A832A34F9CF1E3A4FFC9D8B9D92BEBB734D91EE80F6B50B0EF136AAC224`）及 `logs/`、`cells/` 逐格记录。此结果只证明记录的 T1 案例集在此提交上的三家通过，不外推到其他案例或模型行为。
