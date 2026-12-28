@@ -291,6 +291,43 @@ class NormalizeModelDocTest(unittest.TestCase):
         )
         self.assertEqual(doc["baseline"]["raw"], "sha256:raw")
 
+    def test_enforce_postconditions_injects_intent_regression_and_protected(self):
+        # Default False leaves postconditions empty
+        plain = llm._normalize_model_doc(
+            {
+                "operations": [{"op": "remove_component", "ref": "R1"}],
+                "protectedObjects": [{"kind": "footprint", "ref": "J1"}],
+                "postconditions": [],
+            },
+            self._snap(), "req", 1, "CS-1",
+        )
+        self.assertEqual(plain["postconditions"], [])
+
+        # True injects intent_pass, regression_pass, protected_unchanged deterministically
+        enforced = llm._normalize_model_doc(
+            {
+                "operations": [{"op": "remove_component", "ref": "R1"}],
+                "protectedObjects": [{"kind": "footprint", "ref": "J1"}],
+                "postconditions": [],
+            },
+            self._snap(), "req", 1, "CS-1",
+            enforce_postconditions=True,
+        )
+        types = [p["type"] for p in enforced["postconditions"]]
+        self.assertEqual(types, ["intent_pass", "regression_pass", "protected_unchanged"])
+
+        # No protectedObjects -> omits protected_unchanged; preserves existing entries without dupes
+        no_prot = llm._normalize_model_doc(
+            {
+                "operations": [{"op": "remove_component", "ref": "R1"}],
+                "protectedObjects": [],
+                "postconditions": [{"type": "intent_pass"}],
+            },
+            self._snap(), "req", 1, "CS-1",
+            enforce_postconditions=True,
+        )
+        self.assertEqual([p["type"] for p in no_prot["postconditions"]], ["intent_pass", "regression_pass"])
+
 
 class MainTest(unittest.TestCase):
     """Focus on the adapter's arg parsing + dispatch; planner itself is tested elsewhere."""

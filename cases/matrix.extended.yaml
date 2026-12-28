@@ -1,0 +1,40 @@
+# 扩展多模型兼容矩阵案例清单（T1 + T2 + T3，matrix cases/v1）
+# 用法：eir matrix --cases cases/matrix.extended.yaml --providers providers.three.extended.yaml --record --out .eir_tmp/matrix-extended-three-20261228 --min-providers 3
+# 约定：保留原 cases/matrix.yaml（T1-only）不变；本清单扩展到三类典型 ECO：
+#   - T1-indicator（增块纠错，BOM +2/-0/~0）
+#   - T2-remove-block（删块保测试点，BOM +0/-4/~0）
+#   - T3-power-resupply（供电换型去 LDO 并保 J1 封装，BOM +0/-4/~0）
+version: 1
+cases:
+  - id: T1-indicator
+    description: "模糊需求触发闭环纠错：在 3V3 上再增加一路电源指示灯（BOM +2/-0/~0）"
+    requestFile: t1-indicator/request.md
+    project: _baseline/board
+    blocks: _baseline/blocks.yaml
+    suite: _baseline/tests.yaml
+    maxIters: 5
+    expect:
+      state: PASSED
+      bomDelta: { add: 2, remove: 0, replace: 0 }
+
+  - id: T2-remove-block
+    description: "删除蜂鸣器驱动功能块并保留测试点与丝印（BOM +0/-4/~0）"
+    requestFile: t2-remove-block/request.md
+    project: _baseline/board
+    blocks: _baseline/blocks.yaml
+    suite: _baseline/tests.yaml
+    maxIters: 5
+    expect:
+      state: PASSED
+      bomDelta: { add: 0, remove: 4, replace: 0 }
+
+  - id: T3-power-resupply
+    description: "供电换型：5V 输入改 3.3V 直供，去掉 LDO 并保护 Type-C J1 封装（BOM +0/-4/~0）"
+    requestFile: t3-power-resupply/request.md
+    project: _baseline/board
+    blocks: t3-power-resupply/blocks.yaml
+    suite: t3-power-resupply/tests.yaml
+    maxIters: 5
+    expect:
+      state: PASSED
+      bomDelta: { add: 0, remove: 4, replace: 0 }

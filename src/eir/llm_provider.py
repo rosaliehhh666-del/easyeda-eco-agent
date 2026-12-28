@@ -285,7 +285,8 @@ def _build_user_prompt(
         "(a real library device name, e.g. \"KT-0603R\" for an LED, \"0603WAF1001T5E\" for a "
         "resistor). Generic words like \"LED\" or \"Resistor\" do NOT resolve and fail with "
         "E_UNRESOLVABLE. libraryUuid may be omitted (default library is used).\n"
-        "  * remove_component: {\"seq\": 1, \"op\": \"remove_component\", \"ref\": \"R1\"}\n"
+        "  * remove_component: {\"seq\": 1, \"op\": \"remove_component\", \"ref\": \"R1\", \"withWires\": true}  "
+        "(optional withWires=true is recommended when deleting a functional block so attached wires are removed cleanly)\n"
         "  * set_property: {\"seq\": 1, \"op\": \"set_property\", \"ref\": \"R1\", "
         "\"properties\": {\"Value\": \"2k\"}}\n"
         "  * replace_component: {\"seq\": 1, \"op\": \"replace_component\", \"ref\": \"R1\", "
@@ -299,7 +300,10 @@ def _build_user_prompt(
         "'REF.PIN'. IMPORTANT: 'to' must never be a bare net name; and TWO NEWLY-ADDED pins "
         "(not yet connected) must be joined by giving both the same net name via the 'net' "
         "field (e.g. {\"from\":\"R3.1\",\"net\":\"LED2_A\"} and {\"from\":\"LED2.1\","
-        "\"net\":\"LED2_A\"}), NOT with 'to' (a fresh pin has no net yet → E_UNRESOLVABLE).\n"
+        "\"net\":\"LED2_A\"}), NOT with 'to' (a fresh pin has no net yet → E_UNRESOLVABLE). "
+        "If a pin is ALREADY connected to a different net (e.g. re-wiring a surviving pin from 5V to 3V3), "
+        "you MUST emit disconnect_pin for that pin BEFORE ensure_connection (otherwise E_CONNECTION_CONFLICT). "
+        "After removing a block, call disconnect_pin on any surviving pin left as a single-endpoint dangling net.\n"
         "  * disconnect_pin: {\"seq\": 1, \"op\": \"disconnect_pin\", \"pin\": \"LED1.1\"}\n"
         "Use the component refs and nets exactly as they appear in Context; do not invent "
         "device UUIDs or library ids unless the request explicitly gives them.\n"
@@ -312,7 +316,8 @@ def _build_user_prompt(
         "{\"block\": \"POWER_INDICATOR\", \"addMembers\": [\"LED2\", \"R3\"]}.\n"
         "  IMPORTANT: every component created by ensure_component MUST be assigned to an existing "
         "block via blockUpdates.addMembers (otherwise the engine rejects it as an orphan component).\n"
-        "- protectedObjects / postconditions: arrays (may be empty if not needed).\n\n"
+        "- protectedObjects: array of objects using exact shape {\"kind\": \"footprint\", \"ref\": \"J1\"} "
+        "(do NOT use \"kind\": \"component\"). postconditions: array (may be empty if not needed).\n\n"
         "Context JSON:\n"
         + json.dumps(context, ensure_ascii=False, indent=2)
         + reject_note
@@ -501,6 +506,8 @@ def _normalize_model_doc(
     request: str,
     round_no: int,
     changeset_id: str,
+    *,
+    enforce_postconditions: bool = False,
 ) -> dict[str, Any]:
     """Deterministically fill the mechanical protocol fields of a model-produced changeset.
 
@@ -545,6 +552,22 @@ def _normalize_model_doc(
     pre = [guard] + [c for c in pre if isinstance(c, dict) and c.get("type") != "hashes_match"]
     doc["preconditions"] = pre
 
+    # 5. optional deterministic postcondition enforcement so real-model matrix runs always
+    #    exercise intent / regression / protected-object engine checks.
+    if enforce_postconditions:
+        posts = doc.get("postconditions")
+        if not isinstance(posts, list):
+            posts = []
+        existing_types = {p.get("type") for p in posts if isinstance(p, dict)}
+        if isinstance(snapshot.get("blocks"), dict) and "intent_pass" not in existing_types:
+            posts.append({"type": "intent_pass"})
+        if "regression_pass" not in existing_types:
+            posts.append({"type": "regression_pass"})
+        prot = doc.get("protectedObjects")
+        if isinstance(prot, list) and prot and "protected_unchanged" not in existing_types:
+            posts.append({"type": "protected_unchanged"})
+        doc["postconditions"] = posts
+
     return doc
 
 
@@ -562,6 +585,11 @@ def main(argv: list[str] | None = None) -> int:
         "--no-fallback",
         action="store_true",
         help="fail with exit 1 instead of falling back to builtin when API key is missing",
+    )
+    parser.add_argument(
+        "--enforce-postconditions",
+        action="store_true",
+        help="deterministically inject intent_pass, regression_pass, and protected_unchanged postconditions",
     )
     # Contract args appended by the matrix runner:
     parser.add_argument("--snapshot", required=True)
@@ -642,7 +670,10 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     # Fill deterministic protocol fields (baseline hashes, seq, hashes_match
                     # precondition, identity) so the model only supplies semantic edits.
-                    doc = _normalize_model_doc(raw_doc, snapshot, request, args.round, args.changeset_id)
+                    doc = _normalize_model_doc(
+                        raw_doc, snapshot, request, args.round, args.changeset_id,
+                        enforce_postconditions=args.enforce_postconditions,
+                    )
                     try:
                         changeset.check_preconditions(doc, snapshot)
                         break

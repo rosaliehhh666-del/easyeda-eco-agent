@@ -139,6 +139,19 @@ class LoaderTest(unittest.TestCase):
         self.assertEqual(ref["kind"], "reference")
         self.assertEqual(ref["type"], "builtin-template")
 
+    def test_repo_extended_manifest_and_providers_load(self) -> None:
+        case_doc = matrix.load_matrix_cases(ROOT / "cases" / "matrix.extended.yaml")
+        by_id = {c["id"]: c for c in case_doc["cases"]}
+        self.assertEqual(set(by_id), {"T1-indicator", "T2-remove-block", "T3-power-resupply"})
+        self.assertEqual(by_id["T1-indicator"]["expect"]["bomDelta"], {"add": 2, "remove": 0, "replace": 0})
+        self.assertEqual(by_id["T2-remove-block"]["expect"]["bomDelta"], {"add": 0, "remove": 4, "replace": 0})
+        self.assertEqual(by_id["T3-power-resupply"]["expect"]["bomDelta"], {"add": 0, "remove": 4, "replace": 0})
+        provider_doc = matrix.load_providers(ROOT / "providers.three.extended.yaml")
+        self.assertEqual(len(provider_doc["providers"]), 3)
+        for p in provider_doc["providers"]:
+            self.assertEqual(p["kind"], "model")
+            self.assertIn("--enforce-postconditions", p["command"])
+
     def test_case_manifest_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_name:
             root = Path(tmp_name)

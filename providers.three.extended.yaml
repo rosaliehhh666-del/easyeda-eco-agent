@@ -1,0 +1,28 @@
+# 三家真实模型扩展矩阵配置（T1 + T2 + T3 × DeepSeek / GLM / Kimi）。
+# 凭据只走环境变量，绝不写入本文件：
+#   EIR_DEEPSEEK_API_KEY / EIR_GLM_API_KEY / EIR_MOONSHOT_API_KEY
+# 启用 --enforce-postconditions，由适配层确定性注入 intent_pass / regression_pass / protected_unchanged，
+# 防止模型在空 postconditions 下跳过意图/回归/保护断言校验。
+version: 1
+providers:
+  - id: deepseek-v4-pro
+    name: "DeepSeek V4 Pro (official)"
+    version: "deepseek-v4-pro@2026-12"
+    kind: model
+    type: command
+    command: ["eir-llm-provider", "--provider", "deepseek", "--model", "deepseek-v4-pro", "--enforce-postconditions"]
+    timeoutSec: 600
+  - id: glm-5.3-flash
+    name: "Zhipu GLM-5.3 Flash (official)"
+    version: "glm-5.3-flash@2026-12"
+    kind: model
+    type: command
+    command: ["eir-llm-provider", "--provider", "glm", "--model", "glm-5.3-flash", "--enforce-postconditions"]
+    timeoutSec: 600
+  - id: kimi-k3.1-pro
+    name: "Moonshot Kimi K3.1 Pro (official)"
+    version: "kimi-k3.1-pro@2026-12"
+    kind: model
+    type: command
+    command: ["eir-llm-provider", "--provider", "moonshot", "--model", "kimi-k3.1-pro", "--enforce-postconditions"]
+    timeoutSec: 600
