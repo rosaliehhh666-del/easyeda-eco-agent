@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from eir import changeset, errors, planner
+from eir import changeset, errors, planner, snapshot
 
 try:  # unittest discover -s tests puts tests/ on sys.path
     from test_changeset import make_snapshot
@@ -45,6 +45,51 @@ class PlanTemplateTests(unittest.TestCase):
             planner.plan_changeset(snap, "把板子改成四层")
         self.assertEqual(ctx.exception.code, errors.E_NOT_SUPPORTED)
         self.assertEqual(ctx.exception.exit_code, errors.EXIT_INVALID_INPUT)
+
+    def test_ambiguous_or_unresolved_property_requests_return_no_changeset(self) -> None:
+        requests = [
+            "把R1改小一点。",
+            "把R1改成10。",
+            "把R999改成2k。",
+            "把R1从1k改成2k，同时保持1k不变。",
+            "把电路优化一下。",
+            "把J1的封装换小一点。",
+        ]
+        for request in requests:
+            with self.subTest(request=request):
+                snap = make_snapshot()
+                before_hash = snapshot.hash_canonical(snap)
+                with self.assertRaises(errors.EirError) as ctx:
+                    planner.plan_changeset(snap, request)
+                self.assertEqual(ctx.exception.code, errors.E_NOT_SUPPORTED)
+                self.assertEqual(snapshot.hash_canonical(snap), before_hash)
+
+    def test_t1_conflicting_component_constraints_require_clarification(self) -> None:
+        requests = [
+            "在3V3上加一个电源指示灯，但不要增加任何器件。",
+            "在3V3上加一个电源指示灯，但不增加电阻。",
+            "在3V3上加一个电源指示灯，不要限流电阻。",
+            "在3V3上加一个电源指示灯，不要再加电阻。",
+            "在3V3上加一个电源指示灯，但不使用限流电阻。",
+        ]
+        for request in requests:
+            with self.subTest(request=request):
+                snap = make_snapshot()
+                before_hash = snapshot.hash_canonical(snap)
+                with self.assertRaises(errors.EirError) as ctx:
+                    planner.plan_changeset(snap, request)
+                self.assertEqual(ctx.exception.code, errors.E_NOT_SUPPORTED)
+                self.assertTrue(ctx.exception.detail["requiresClarification"])
+                self.assertIn("限流电阻", ctx.exception.message)
+                self.assertEqual(snapshot.hash_canonical(snap), before_hash)
+
+        with self.assertRaises(errors.EirError) as ctx:
+            planner.plan_changeset(
+                make_snapshot(),
+                requests[0],
+                spec={"operations": []},
+            )
+        self.assertTrue(ctx.exception.detail["requiresClarification"])
 
     def test_e4_round1_breaks_two_intent_requirements(self) -> None:
         snap = make_snapshot()

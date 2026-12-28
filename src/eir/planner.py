@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,13 @@ E4_LED = {"ref": "LED2", "name": "KT-0603R", "at": [640, 540]}
 def _is_t1_request(request: str) -> bool:
     text = (request or "").strip()
     return ("指示灯" in text) and ("3V3" in text.upper() or "电源" in text or "LED" in text.upper())
+
+
+_T1_NEGATED_COMPONENT_RE = re.compile(
+    r"(?:不要|不准|不许|不能|不得|禁止|无需|无须|不需要|不允许|不新增|不增加|不添加|不加|不用|不使用)"
+    r"\s*(?:(?:再|额外|新增|增加|添加|加|使用|需要|允许)\s*){0,2}"
+    r"(?:任何|额外)?\s*(?:限流)?(?:电阻|器件|元件)"
+)
 
 
 def _is_e4_request(request: str) -> bool:
@@ -658,6 +666,17 @@ def plan_changeset(
     if not isinstance(round_no, int) or isinstance(round_no, bool) or round_no < 1:
         raise errors.EirError(errors.E_INVALID_INPUT, "round must be an integer >= 1", exit_code=errors.EXIT_INVALID_INPUT)
     request_text = str(request or "")
+    if _is_t1_request(request_text) and _T1_NEGATED_COMPONENT_RE.search(request_text):
+        raise errors.EirError(
+            errors.E_NOT_SUPPORTED,
+            "指示灯模板需要串联限流电阻，但请求禁止新增器件；请先澄清是否允许增加电阻。",
+            exit_code=errors.EXIT_INVALID_INPUT,
+            detail={
+                "template": "t1-indicator",
+                "requiresClarification": True,
+                "conflict": "the request forbids adding a component required by the indicator circuit",
+            },
+        )
     if spec is not None:
         if not isinstance(spec, dict):
             raise errors.EirError(errors.E_INVALID_INPUT, "plan spec must be a JSON object", exit_code=errors.EXIT_INVALID_INPUT)
