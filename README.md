@@ -302,7 +302,7 @@ G   golden（可选）       PASS  semantic_hash unchanged
 ```
 easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/easyeda-eco-agent）
 ├── README.md · SKILL.md · pyproject.toml
-├── docs/                          # 00–24 设计、API 核实、验收汇总、视频脚本、桥接、PCB-ECO 探测与评审材料
+├── docs/                          # 00–25 设计、API 核实、验收汇总、视频脚本、桥接、PCB-ECO 探测与评审材料
 ├── src/eir/                       # CLI 与引擎（snapshot/plan/apply/verify/loop/matrix/selftest/llm_provider 等）
 ├── cases/                         # 可运行夹具（随仓库提交）
 │   ├── _baseline/                 # board/（.eprj3 文件夹工程）+ blocks.yaml + tests.yaml
@@ -346,6 +346,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/22-版本冻结清单.md](docs/22-版本冻结清单.md) | 稳定提交、标签解引用、bundle/证据 ZIP/视频/实机截图的 SHA-256 清单 |
 | [docs/23-干净环境复现.md](docs/23-干净环境复现.md) | 从冻结 bundle 建立干净检出的复现记录（无 Key、无 `.eir_tmp`、306 单测、run-all PASS/SKIP） |
 | [docs/24-ECO痛点访谈提纲.md](docs/24-ECO痛点访谈提纲.md) | 10 题访谈提纲、单例与二手/模拟证据边界、受限原型判定，以及零手工输入、基线、规则责任等产品化待验证门槛 |
+| [docs/25-AI交接说明.md](docs/25-AI交接说明.md) | 给接手 AI/协作者的交接：当前提交与状态、已完成证据、未完成事项（上传/投稿/访谈/冻结）、红线与关键文件 |
 | [docs/dashboard.html](docs/dashboard.html) · [docs/metrics.json](docs/metrics.json) | 静态验收看板（由实测数据生成）与指标 JSON（缺失项如实 `null`/`PENDING`） |
 
 ## 开发状态
