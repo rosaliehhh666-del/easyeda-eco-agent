@@ -4,11 +4,11 @@
   "submission_commit": "3bca1cff335b1203f83f05b154cddd2a449598c0",
   "feature_baseline": "9f6a41bd2b739f851bb67d22dbaa59cab13477fe",
   "unit_tests": {
-    "passed": 359,
+    "passed": 361,
     "command": "uv run python -m unittest discover -s tests",
     "verified_on_submission_commit": false,
     "verified_at": "2026-12-28",
-    "note": "359 passed after direction 2/3/4 upgrades; matrix below remains pinned to clean commit 3bca1cf."
+    "note": "361 passed after direction 1/2/3/4 upgrades; T1 matrix below remains pinned to clean commit 3bca1cf."
   },
   "selftest": {
     "passed": 36,
@@ -33,6 +33,33 @@
     "bonus_met": true,
     "matrix_json_sha256": "64A60A832A34F9CF1E3A4FFC9D8B9D92BEBB734D91EE80F6B50B0EF136AAC224",
     "local_evidence": ".eir_tmp/matrix-three-20261228/matrix.json",
+    "verified_at": "2026-12-28"
+  },
+  "extended_matrix": {
+    "commit": "c7c3e1acc899f39c131eacef8244514c49c2f2b7",
+    "working_tree_dirty": false,
+    "case_set_sha256": "ba54e611da9fd58aa51b3acc43c31ac6bd1b72e4e65168b341c2f0bd0282a8a8",
+    "state": "FAIL",
+    "total": 9,
+    "passed": 6,
+    "failed": 3,
+    "cases": [
+      "T1-indicator",
+      "T2-remove-block",
+      "T3-power-resupply"
+    ],
+    "providers": [
+      "deepseek-v4-pro",
+      "glm-5.3-flash",
+      "kimi-k3.1-pro"
+    ],
+    "providers_passed_all_cases": [
+      "glm-5.3-flash"
+    ],
+    "baseline_met": false,
+    "bonus_met": false,
+    "matrix_json_sha256": "649A7576472C83CD68D4411A620C7B6945799AD53EFCA09A76FBE4164D41EDC3",
+    "local_evidence": ".eir_tmp/matrix-extended-three-20261228/matrix.json",
     "verified_at": "2026-12-28"
   },
   "videos": [

@@ -1330,3 +1330,21 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - **交互式看板升级**：`scripts/benchmark_metrics.py` 新增动态单测计数、`interceptionScenarios`、`hashesAndProofs`、`llmBoundary`（含限流间隔补跑与报错账号标识脱敏）以及 4 次真实模型运行的逐轮 `rounds` 轨迹；`scripts/build_dashboard.py` 生成自包含零外链单页 `docs/dashboard.html`，含 4 个交互式面板（有界自修复轨迹折叠卡、5/5 拦截筛选浏览器、四哈希与三证证据核验、真实大模型自然语言边界实测含 Kimi 补跑明细）。
 - **核心模块冻结确认**：`executor.py` / `verify.py` / `snapshot.py` / `changeset.py` / `loop.py` / `matrix.py` / `planner.py` 全部保持零改动。
 - **单测**：`tests/test_scaffold.py` 新增 3 项、`tests/test_dashboard_scripts.py` 新增 2 项；全仓当前共 **359 passed**。
+
+---
+
+## API-49 · 扩展多模型兼容矩阵实测（T1 + T2 + T3 × 3 家，`--enforce-postconditions`）（2026-12-28）
+
+- **配置与基线**：新增 `cases/matrix.extended.yaml`（`T1-indicator` / `T2-remove-block` / `T3-power-resupply`，保留原 `cases/matrix.yaml` 不变）与 `providers.three.extended.yaml`（均附加 `--enforce-postconditions`，由适配层确定性注入 `intent_pass` / `regression_pass` / `protected_unchanged`）。运行于 clean commit **`c7c3e1acc899f39c131eacef8244514c49c2f2b7`**（`workingTreeDirty=false`），`caseSet.hash = sha256:ba54e611da9fd58aa51b3acc43c31ac6bd1b72e4e65168b341c2f0bd0282a8a8`，矩阵总耗时约 58m17s，输出 `.eir_tmp/matrix-extended-three-20261228/`；`matrix.json` SHA-256 **`649A7576472C83CD68D4411A620C7B6945799AD53EFCA09A76FBE4164D41EDC3`**。
+- **总体**：**6/9 格通过**，`providersPassedAllCases=[glm-5.3-flash]`，`baselineMet=false`、`bonusMet=false`（按严格 `bomDelta` 判据；无任何 `E_PROVIDER_FALLBACK` 或离线模板回退告警）。
+
+| 案例 | DeepSeek V4 Pro | GLM-5.3-Flash | Kimi K3.1 Pro |
+|---|---|---|---|
+| `T1-indicator`（`+2/-0/~0`） | ❌ `INVALID` / `E_PROVIDER_FAILED`（瞬态 `WinError 10054` 连接重置，151.8s） | ✅ `PASSED`（1 轮 `COMMITTED`，`+2/-0/~0`，409.3s） | ✅ `PASSED`（1 轮 `COMMITTED`，`+2/-0/~0`，311.0s） |
+| `T2-remove-block`（`+0/-4/~0`） | ✅ `PASSED`（1 轮 `COMMITTED`，`+0/-4/~0`，471.2s） | ✅ `PASSED`（1 轮 `COMMITTED`，`+0/-4/~0`，232.1s） | ✅ `PASSED`（1 轮 `COMMITTED`，`+0/-4/~0`，496.7s） |
+| `T3-power-resupply`（`+0/-4/~0`） | ⚠️ 事务 `COMMITTED`（断言全过），但 `bomDelta +0/-1/~0`（仅删 `U1` 保留 `C1–C3` 并迁入 `POWER_INPUT`，873.8s）→ 判 FAIL | ✅ `PASSED`（1 轮 `COMMITTED`，`+0/-4/~0`，删 `U1/C1/C2/C3` + 重接 `F1.2`/`TP1.1` → `3V3`，268.4s） | ⚠️ 事务 `COMMITTED`（断言全过），但 `bomDelta +0/-1/~0`（仅删 `U1` 保留 `C1–C3` 并重接 `C1.2`，278.8s）→ 判 FAIL |
+
+- **工程发现（如实记录）**：
+  1. `T2-remove-block` 达成 **3/3 PASS**，三家均首轮删除 `BZ1/D2/Q1/R2`、断开悬空 `TP3.1`、移除 `BUZZER_DRIVER` 并保留 `TP1–TP3` / `J1`；
+  2. `T3-power-resupply` 暴露出自然语言需求歧义：需求只写「去掉 LDO」未明确是否删除滤波电容 `C1–C3`。GLM-5.3-Flash 按块删除了 `U1/C1/C2/C3`（符合预期 `bomDelta -4`）；DeepSeek 与 Kimi 均采取了物理上可辩护的最小改动（仅删 `U1` 保留 `C1–C3` 并重接 `3V3`，通过了全部 `intent`/`regression`/`protected` 断言），但被严格 `bomDelta` 判定拦截为 `FAIL`；
+  3. 本次未改核心 `src/eir/` 10 个冻结文件；新增单测 2 项（全仓 **361 passed**）。

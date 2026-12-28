@@ -1,9 +1,9 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-28T14:01:06+00:00",
+  "generatedAt": "2026-12-28T15:09:18+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "unitTests": {
-    "discovered": 359,
+    "discovered": 361,
     "historicalFrozenBaseline": 306
   },
   "selftest": {
@@ -56,6 +56,200 @@
         "rounds": 1,
         "totalDurationMs": 220610,
         "aiPlanDurationMs": 63132
+      }
+    ]
+  },
+  "extendedMatrix": {
+    "commit": "c7c3e1acc899f39c131eacef8244514c49c2f2b7",
+    "workingTreeDirty": false,
+    "state": "FAIL",
+    "caseSetSha256": "ba54e611da9fd58aa51b3acc43c31ac6bd1b72e4e65168b341c2f0bd0282a8a8",
+    "matrixJsonSha256": "649A7576472C83CD68D4411A620C7B6945799AD53EFCA09A76FBE4164D41EDC3",
+    "source": ".eir_tmp/matrix-extended-three-20261228/matrix.json",
+    "total": 9,
+    "passed": 6,
+    "failed": 3,
+    "baselineMet": false,
+    "bonusMet": false,
+    "providersPassed": [
+      "glm-5.3-flash"
+    ],
+    "cells": [
+      {
+        "case": "T1-indicator",
+        "provider": "deepseek-v4-pro",
+        "state": "INVALID",
+        "passed": false,
+        "code": "E_PROVIDER_FAILED",
+        "rounds": 1,
+        "totalDurationMs": 151777,
+        "aiPlanDurationMs": 104999,
+        "bomExpected": {
+          "add": 2,
+          "remove": 0,
+          "replace": 0
+        },
+        "bomActual": null
+      },
+      {
+        "case": "T1-indicator",
+        "provider": "glm-5.3-flash",
+        "state": "PASSED",
+        "passed": true,
+        "code": null,
+        "rounds": 1,
+        "totalDurationMs": 409286,
+        "aiPlanDurationMs": 53885,
+        "bomExpected": {
+          "add": 2,
+          "remove": 0,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 2,
+          "remove": 0,
+          "replace": 0
+        }
+      },
+      {
+        "case": "T1-indicator",
+        "provider": "kimi-k3.1-pro",
+        "state": "PASSED",
+        "passed": true,
+        "code": null,
+        "rounds": 1,
+        "totalDurationMs": 310975,
+        "aiPlanDurationMs": 38148,
+        "bomExpected": {
+          "add": 2,
+          "remove": 0,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 2,
+          "remove": 0,
+          "replace": 0
+        }
+      },
+      {
+        "case": "T2-remove-block",
+        "provider": "deepseek-v4-pro",
+        "state": "PASSED",
+        "passed": true,
+        "code": null,
+        "rounds": 1,
+        "totalDurationMs": 471212,
+        "aiPlanDurationMs": 157212,
+        "bomExpected": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        }
+      },
+      {
+        "case": "T2-remove-block",
+        "provider": "glm-5.3-flash",
+        "state": "PASSED",
+        "passed": true,
+        "code": null,
+        "rounds": 1,
+        "totalDurationMs": 232071,
+        "aiPlanDurationMs": 29963,
+        "bomExpected": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        }
+      },
+      {
+        "case": "T2-remove-block",
+        "provider": "kimi-k3.1-pro",
+        "state": "PASSED",
+        "passed": true,
+        "code": null,
+        "rounds": 1,
+        "totalDurationMs": 496671,
+        "aiPlanDurationMs": 76150,
+        "bomExpected": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        }
+      },
+      {
+        "case": "T3-power-resupply",
+        "provider": "deepseek-v4-pro",
+        "state": "PASSED",
+        "passed": false,
+        "code": null,
+        "rounds": 1,
+        "totalDurationMs": 873795,
+        "aiPlanDurationMs": 450768,
+        "bomExpected": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 0,
+          "remove": 1,
+          "replace": 0
+        }
+      },
+      {
+        "case": "T3-power-resupply",
+        "provider": "glm-5.3-flash",
+        "state": "PASSED",
+        "passed": true,
+        "code": null,
+        "rounds": 1,
+        "totalDurationMs": 268379,
+        "aiPlanDurationMs": 59867,
+        "bomExpected": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        }
+      },
+      {
+        "case": "T3-power-resupply",
+        "provider": "kimi-k3.1-pro",
+        "state": "PASSED",
+        "passed": false,
+        "code": null,
+        "rounds": 1,
+        "totalDurationMs": 278762,
+        "aiPlanDurationMs": 74260,
+        "bomExpected": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 0,
+          "remove": 1,
+          "replace": 0
+        }
       }
     ]
   },

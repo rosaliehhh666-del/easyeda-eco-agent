@@ -106,6 +106,8 @@ def _collect_power_llm() -> dict[str, Any]:
 def _load_latest_clean_matrix() -> dict[str, Any]:
     candidates: list[tuple[str, dict[str, Any]]] = []
     for path in sorted(TMP.glob("matrix-*/matrix.json")):
+        if path.parent.name.startswith("matrix-extended-"):
+            continue
         doc = _load_json(path)
         if doc and doc.get("workingTreeDirty") is False:
             candidates.append((str(doc.get("generatedAt") or ""), doc))
@@ -113,6 +115,50 @@ def _load_latest_clean_matrix() -> dict[str, Any]:
     if candidates:
         return candidates[-1][1]
     return _load_json(TMP / "matrix-real" / "matrix.json") or {}
+
+
+def _collect_extended_matrix() -> dict[str, Any] | None:
+    import hashlib
+
+    path = TMP / "matrix-extended-three-20261228" / "matrix.json"
+    doc = _load_json(path)
+    if not doc:
+        return None
+    sha = hashlib.sha256(path.read_bytes()).hexdigest().upper()
+    summary = doc.get("summary") or {}
+    cells_out = []
+    for cell in doc.get("cells") or []:
+        p_calls = cell.get("providerCalls") or []
+        plan_ms = sum(c.get("durationMs", 0) for c in p_calls if isinstance(c.get("durationMs"), (int, float))) or None
+        checks = {ck.get("name"): ck for ck in ((cell.get("judgement") or {}).get("checks") or []) if isinstance(ck, dict)}
+        bom_ck = checks.get("bomDelta") or {}
+        cells_out.append({
+            "case": cell.get("case"),
+            "provider": cell.get("provider"),
+            "state": cell.get("state"),
+            "passed": cell.get("passed"),
+            "code": cell.get("code"),
+            "rounds": cell.get("rounds"),
+            "totalDurationMs": cell.get("durationMs"),
+            "aiPlanDurationMs": plan_ms,
+            "bomExpected": bom_ck.get("expected"),
+            "bomActual": bom_ck.get("actual"),
+        })
+    return {
+        "commit": doc.get("commit"),
+        "workingTreeDirty": doc.get("workingTreeDirty"),
+        "state": doc.get("state"),
+        "caseSetSha256": ((doc.get("caseSet") or {}).get("hash") or "").replace("sha256:", ""),
+        "matrixJsonSha256": sha,
+        "source": path.relative_to(ROOT).as_posix(),
+        "total": summary.get("total"),
+        "passed": summary.get("passed"),
+        "failed": summary.get("failed"),
+        "baselineMet": summary.get("baselineMet"),
+        "bonusMet": summary.get("bonusMet"),
+        "providersPassed": summary.get("providersPassedAllCases", []),
+        "cells": cells_out,
+    }
 
 
 def _load_latest_selftest() -> tuple[dict[str, Any], str]:
@@ -314,6 +360,7 @@ def main() -> int:
             "providersPassed": (matrix.get("summary") or {}).get("providersPassedAllCases", []),
             "cells": matrix_cells,
         },
+        "extendedMatrix": _collect_extended_matrix(),
         "realBoards": {
             "AD131M04": {
                 "candidateB": {
