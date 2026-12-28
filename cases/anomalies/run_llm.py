@@ -349,12 +349,14 @@ def _run_provider_cases(
     snap_path: Path,
     out_dir: Path,
     timeout_s: int,
+    min_interval_s: float = 0.0,
 ) -> dict[str, Any]:
     label = f"{provider}:{model}" if model else provider
     safe_dir_name = label.replace(":", "_").replace("/", "_")
     provider_dir = out_dir / safe_dir_name
     provider_dir.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
+    last_start: float | None = None
 
     for case in cases:
         cid = case["id"]
@@ -381,7 +383,12 @@ def _run_provider_cases(
         if model:
             cmd.extend(["--model", model])
 
+        if min_interval_s > 0 and last_start is not None:
+            wait = min_interval_s - (time.perf_counter() - last_start)
+            if wait > 0:
+                time.sleep(wait)
         t0 = time.perf_counter()
+        last_start = t0
         timed_out = False
         exit_code: int | None = None
         stderr = ""
@@ -490,12 +497,21 @@ def main(argv: list[str] | None = None) -> int:
         help="per-case subprocess timeout in seconds (default: 180)",
     )
     parser.add_argument(
+        "--min-interval",
+        type=float,
+        default=0.0,
+        help="minimum seconds between consecutive request starts per provider to respect RPM limits",
+    )
+    parser.add_argument(
         "--parallel-providers",
         action="store_true",
         help="run distinct providers concurrently (sequential within each provider)",
     )
     parser.add_argument("--exe", default=None, help="optional path to lceda-pro executable")
     args = parser.parse_args(argv)
+
+    if args.min_interval < 0:
+        parser.error("--min-interval must be >= 0")
 
     try:
         provider_specs = parse_provider_specs(args.providers)
@@ -539,7 +555,8 @@ def main(argv: list[str] | None = None) -> int:
             futs = {
                 pool.submit(
                     _run_provider_cases,
-                    provider, model, selected_cases, snap_path, out_dir, args.timeout,
+                    provider, model, selected_cases, snap_path, out_dir,
+                    args.timeout, args.min_interval,
                 ): idx
                 for idx, (provider, model) in enumerate(provider_specs)
             }
@@ -550,7 +567,8 @@ def main(argv: list[str] | None = None) -> int:
         for provider, model in provider_specs:
             provider_reports.append(
                 _run_provider_cases(
-                    provider, model, selected_cases, snap_path, out_dir, args.timeout
+                    provider, model, selected_cases, snap_path, out_dir,
+                    args.timeout, args.min_interval,
                 )
             )
 
@@ -562,6 +580,7 @@ def main(argv: list[str] | None = None) -> int:
         "workingTreeDirty": dirty,
         "snapshotSha256": snap_sha,
         "zeroWriteVerified": zero_write,
+        "minIntervalSec": args.min_interval,
         "allPass": all_pass,
         "cases": [
             {"id": c["id"], "kind": c["kind"], "category": c["category"], "request": c["request"]}

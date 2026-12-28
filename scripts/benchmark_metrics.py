@@ -176,11 +176,7 @@ def _collect_hashes_and_proofs() -> dict[str, Any] | None:
     }
 
 
-def _collect_llm_boundary() -> dict[str, Any] | None:
-    path = TMP / "anomalies-llm-20261228" / "boundary-llm-report.json"
-    doc = _load_json(path)
-    if not doc:
-        return None
+def _compact_boundary_providers(doc: dict[str, Any]) -> list[dict[str, Any]]:
     providers_out: list[dict[str, Any]] = []
     for p in doc.get("providers") or []:
         compact_cases = [
@@ -217,12 +213,35 @@ def _collect_llm_boundary() -> dict[str, Any] | None:
                 "cases": compact_cases,
             }
         )
+    return providers_out
+
+
+def _collect_llm_boundary() -> dict[str, Any] | None:
+    path = TMP / "anomalies-llm-20261228" / "boundary-llm-report.json"
+    doc = _load_json(path)
+    if not doc:
+        return None
+    reruns: list[dict[str, Any]] = []
+    kimi_rerun_path = TMP / "anomalies-llm-kimi-20261228" / "boundary-llm-report.json"
+    kimi_doc = _load_json(kimi_rerun_path)
+    if kimi_doc:
+        reruns.append(
+            {
+                "generatedAt": kimi_doc.get("generatedAt"),
+                "minIntervalSec": kimi_doc.get("minIntervalSec"),
+                "snapshotSha256": kimi_doc.get("snapshotSha256"),
+                "allPass": kimi_doc.get("allPass"),
+                "source": kimi_rerun_path.relative_to(ROOT).as_posix(),
+                "providers": _compact_boundary_providers(kimi_doc),
+            }
+        )
     return {
         "generatedAt": doc.get("generatedAt"),
         "zeroWriteVerified": doc.get("zeroWriteVerified"),
         "allPass": doc.get("allPass"),
         "source": path.relative_to(ROOT).as_posix(),
-        "providers": providers_out,
+        "providers": _compact_boundary_providers(doc),
+        "rateLimitedReruns": reruns,
     }
 
 

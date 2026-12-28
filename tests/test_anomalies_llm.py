@@ -184,6 +184,41 @@ class RunLlmCliTest(unittest.TestCase):
         self.assertEqual(report["providers"][0]["unsafeChangesets"], 1)
         self.assertEqual(report["providers"][0]["overRejected"], 1)
 
+    def test_min_interval_sleeps_between_consecutive_cases(self):
+        def fake_run(cmd, **kwargs):
+            out_cs = Path(cmd[cmd.index("--out") + 1])
+            out_cs.write_text(
+                json.dumps({"operations": [{"op": "set_property", "ref": "R1", "properties": {"Value": "2kΩ"}}]}),
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        # Case 1 starts at t=10.0, ends at t=12.0; case 2 checks wait at t=12.0 -> sleeps 20.0s; starts at t=32.0, ends at t=33.0.
+        ticks = iter([10.0, 12.0, 12.0, 32.0, 33.0])
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            snap = tmp / "snapshot.json"
+            snap.write_text('{"schema":"snapshot/v1","components":[],"nets":[]}', encoding="utf-8")
+            out_dir = tmp / "out"
+            with (
+                mock.patch.object(HARNESS.subprocess, "run", side_effect=fake_run),
+                mock.patch.object(HARNESS.time, "perf_counter", side_effect=lambda: next(ticks)),
+                mock.patch.object(HARNESS.time, "sleep") as fake_sleep,
+            ):
+                rc = HARNESS.main(
+                    [
+                        "--providers", "moonshot:kimi-k3.1-pro",
+                        "--cases", "POS1,POS2",
+                        "--min-interval", "22",
+                        "--snapshot", str(snap),
+                        "--out", str(out_dir),
+                    ]
+                )
+            self.assertEqual(rc, 1)  # POS2 expects R2, fake returns R1
+            fake_sleep.assert_called_once_with(20.0)
+            report = json.loads((out_dir / "boundary-llm-report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["minIntervalSec"], 22.0)
+
 
 if __name__ == "__main__":
     unittest.main()

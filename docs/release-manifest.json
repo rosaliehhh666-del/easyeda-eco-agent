@@ -4,10 +4,11 @@
   "submission_commit": "3bca1cff335b1203f83f05b154cddd2a449598c0",
   "feature_baseline": "9f6a41bd2b739f851bb67d22dbaa59cab13477fe",
   "unit_tests": {
-    "passed": 330,
+    "passed": 359,
     "command": "uv run python -m unittest discover -s tests",
-    "verified_on_submission_commit": true,
-    "verified_at": "2026-12-28"
+    "verified_on_submission_commit": false,
+    "verified_at": "2026-12-28",
+    "note": "359 passed after direction 2/3/4 upgrades; matrix below remains pinned to clean commit 3bca1cf."
   },
   "selftest": {
     "passed": 36,

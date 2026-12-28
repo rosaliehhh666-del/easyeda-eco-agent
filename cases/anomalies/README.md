@@ -26,6 +26,7 @@ Optional flags:
 - `--cases E1,NL8,POS1` (run a subset)
 - `--snapshot <path>` (reuse a pre-captured `snapshot/v1` JSON that includes `blocks`)
 - `--timeout 180` (per-case timeout in seconds)
+- `--min-interval 22` (minimum seconds between consecutive request starts per provider; use e.g. `22` for Moonshot's 3 RPM rate limit headroom)
 - `--exe <path>` (custom `lceda-pro` executable when capturing a fresh snapshot)
 
 ### Honest verdict taxonomy

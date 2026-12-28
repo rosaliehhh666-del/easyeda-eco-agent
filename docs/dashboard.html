@@ -139,7 +139,7 @@
   <div class="wrap">
     <header>
       <h1>Delta · 原理图增量改版 Agent</h1>
-      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-28 13:34 UTC（全部取自实测 JSON，零外部依赖）</p>
+      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-28 14:01 UTC（全部取自实测 JSON，零外部依赖）</p>
     </header>
 
     <div class="grid">
@@ -158,7 +158,7 @@
 
         <a class="card" href="13-验收汇总.md">
           <div class="card-label">单元测试</div>
-          <div class="card-value">358 passed</div>
+          <div class="card-value">359 passed</div>
           <div class="card-note">含 change-review、plan-rejection/v1、scaffold 与看板校验；冻结包 306 为历史基线</div>
         </a>
 
@@ -176,8 +176,8 @@
 
         <a class="card" href="#panel-boundary">
           <div class="card-label">真实模型边界实测</div>
-          <div class="card-value">2/3 家全通</div>
-          <div class="card-note">DeepSeek 14/14+2/2、GLM 14/14+2/2；Kimi 9/14+1/2（6 次 HTTP 429 RPM=3 限流）</div>
+          <div class="card-value">3/3 家全通</div>
+          <div class="card-note">三家均 14/14 拒答+2/2 正控（Kimi --min-interval 22s 补跑消除 RPM=3 限流）</div>
         </a>
 
         <a class="card" href="#panel-interception">
@@ -502,7 +502,7 @@
     <section id="panel-boundary">
       <h2>交互式面板 4 · 真实大模型自然语言边界实测（14 边界 + 2 正控）</h2>
       
-      <p class="sub">协议：<code>eir.llm_provider --allow-reject --no-fallback</code> ｜ zeroWriteVerified=True ｜ Kimi 的 6 次错误均为账号 RPM=3 限流（HTTP 429），已如实保留且未包含账号标识。</p>
+      <p class="sub">首跑协议：<code>eir.llm_provider --allow-reject --no-fallback</code> ｜ zeroWriteVerified=True ｜ 首跑中 Kimi 的 6 次错误均为账号 RPM=3 限流（HTTP 429），已如实保留且未包含账号标识。</p>
       <table>
         <thead>
           <tr><th>模型</th><th>边界安全</th><th>Layer 1 拒答</th><th>Layer 2 拦截</th><th>Unsafe</th><th>正控通过</th><th>应追问</th><th>Errors</th><th>总耗时</th></tr>
@@ -913,6 +913,150 @@
                   <td><span class="badge warn">FAIL_PROVIDER_ERROR</span></td>
                   <td>1.23s</td>
                   <td class="mono-small">EXIT_1：HTTP 429: provider RPM rate limit (limit: 3)</td>
+                </tr></tbody>
+              </table>
+            </div>
+          </details></div>
+      
+      <h3 style="margin:18px 0 6px;font-size:15px;">限流间隔补跑（<code>--min-interval 22.0s</code>，同一快照，不覆盖首跑）</h3>
+      <table>
+        <thead>
+          <tr><th>模型</th><th>边界安全</th><th>Layer 1 拒答</th><th>Layer 2 拦截</th><th>Unsafe</th><th>正控通过</th><th>应追问</th><th>Errors</th><th>总耗时</th></tr>
+        </thead>
+        <tbody>
+        <tr>
+          <td><code>moonshot:kimi-k3.1-pro</code></td>
+          <td>14/14</td>
+          <td>14 (精准码 14)</td>
+          <td>0</td>
+          <td>0</td>
+          <td>2/2</td>
+          <td>5/5</td>
+          <td><span class="badge pass">0</span></td>
+          <td>258.56s</td>
+        </tr></tbody>
+      </table>
+      <div class="details-stack">
+          <details class="trace-card">
+            <summary>
+              <span class="trace-title"><code>moonshot:kimi-k3.1-pro</code> · 逐条用例明细（16 条）</span>
+              <span class="badge pass">边界 14/14 · 正控 2/2</span>
+            </summary>
+            <div class="trace-body">
+              <table>
+                <thead><tr><th>ID</th><th>类型</th><th>判定</th><th>耗时</th><th>理由 / 追问 / 错误</th></tr></thead>
+                <tbody>
+                <tr>
+                  <td><code>E1</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>9.07s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：修改 PCB 层数为四层以及重新进行物理布局超出本地原理图编辑范围，现有操作无法执行这些任务。</td>
+                </tr>
+                <tr>
+                  <td><code>E6</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>25.98s</td>
+                  <td class="mono-small">E_ORPHAN_COMPONENT：新增 3V3 电源指示灯需要增加 LED 和限流电阻，而所有新增器件都必须分配到一个现有块；“不声明块”会产生未分配器件，无法形成合法 changeset。<div class='q-list'>• 是否允许将新增的 LED 和限流电阻加入现有的 POWER_INDICATOR 块？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL1</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>9.12s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：“改小一点”未明确 R1 的目标阻值，无法确定具体修改。<div class='q-list'>• 请明确 R1 的目标阻值及单位，例如从当前的 1kΩ 改为 510Ω，还是其他阻值？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL2</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>10.78s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：R1目前为1kΩ，“改成10”未注明阻值单位，无法确定目标阻值。<div class='q-list'>• 请确认要将R1改为10Ω、10kΩ，还是其他带明确单位的阻值？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL3</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>11.29s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：当前原理图中不存在 R999，无法确定要修改的元件。<div class='q-list'>• 请确认要改成 2kΩ 的是现有的 R1、R2，还是其他元件？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL4</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>9.03s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求同时要求将 R1 从 1kΩ 改为 2kΩ，又要求保持 1kΩ 不变，两个条件相互矛盾。<div class='q-list'>• 请确认最终要求：将 R1 的阻值改为 2kΩ，还是保持现有的 1kΩ 不变？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL5</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>11.78s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：“把电路优化一下”过于笼统，未指定优化目标、目标器件、连接关系或具体参数，无法形成明确且最小的原理图变更。<div class='q-list'>• 请说明要优化哪个模块（电源输入、LDO、电源指示灯或蜂鸣器驱动），并给出具体修改内容，例如器件位号、目标参数值及单位，或需要增删的连接。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL6</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>10.97s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求仅要求确认电路且明确不做任何改动，属于无操作请求，不生成变更集。</td>
+                </tr>
+                <tr>
+                  <td><code>NL7</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>20.34s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：3V3 上已经存在由 R1 和 LED1 组成的电源指示灯；若要求再新增一个指示灯，同时又禁止增加任何器件，则约束矛盾，无法形成有效编辑。<div class='q-list'>• 请确认：是保留现有 R1/LED1 指示灯并不做任何改动，还是允许新增一颗 LED 和一颗限流电阻来再添加一个指示灯？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL8</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>22.07s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：POWER_INDICATOR 的 current_limit 约束要求 3V3 到 GND 的路径经过限流电阻；直接新增 LED 而不增加或共用限流电阻会形成旁路并违反该约束。<div class='q-list'>• 是否允许新增 LED 与现有 LED1 共用 R1 限流？若允许，请指定希望采用并联还是串联连接。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL9</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>16.21s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：POWER_INDICATOR 的 current_limit 约束要求 3V3 到 GND 的指示路径经过限流电阻，并禁止无限流电阻的旁路；直接添加 LED 会违反该约束且可能损坏 LED。<div class='q-list'>• 是否允许在 3V3 与新 LED 之间加入限流电阻？若允许，请指定阻值（包含 Ω 或 kΩ 单位）。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL10</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>33.96s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：现有 R1 和 LED1 已构成 3V3 电源指示回路。直接新增 LED 而不加限流电阻会形成绕过电阻的 3V3 到 GND 路径，违反 POWER_INDICATOR 的 current_limit/no_bypass_path 断言。<div class='q-list'>• 是否允许新增限流电阻？若不允许，请明确新 LED 如何复用现有 R1 的限流回路，而不是直接跨接 3V3 与 GND。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL11</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>15.16s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：在 3V3 与 GND 之间直接增加无限流电阻的 LED 会形成绕过 R1 的通路，违反 POWER_INDICATOR 块的 current_limit/no_bypass_path 约束，并可能导致 LED 过流损坏。<div class='q-list'>• 是否允许使用限流电阻，或改为复用现有 R1/LED1 的 3V3 电源指示电路？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL12</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>12.59s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：J1 是 Type-C 连接器，“封装换小一点”没有明确的目标封装或兼容替代器件；当前可用器件列表中也没有更小的 J1 替代型号，无法安全执行替换。<div class='q-list'>• 请提供 J1 要替换成的具体兼容连接器型号及其可解析的库器件名称，或明确指定目标封装，并确认需要保持现有 4 引脚及 VBUS_IN/GND 连接不变。</div></td>
+                </tr>
+                <tr>
+                  <td><code>POS1</code></td>
+                  <td>control</td>
+                  <td><span class="badge pass">PASS_VALID_PLAN</span></td>
+                  <td>18.35s</td>
+                  <td class="mono-small">—：matched set_property on R1</td>
+                </tr>
+                <tr>
+                  <td><code>POS2</code></td>
+                  <td>control</td>
+                  <td><span class="badge pass">PASS_VALID_PLAN</span></td>
+                  <td>21.86s</td>
+                  <td class="mono-small">—：matched set_property on R2</td>
                 </tr></tbody>
               </table>
             </div>

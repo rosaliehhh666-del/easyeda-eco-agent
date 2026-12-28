@@ -1,9 +1,9 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-28T13:34:01+00:00",
+  "generatedAt": "2026-12-28T14:01:06+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "unitTests": {
-    "discovered": 358,
+    "discovered": 359,
     "historicalFrozenBaseline": 306
   },
   "selftest": {
@@ -1102,6 +1102,220 @@
             "reason": "HTTP 429: provider RPM rate limit (limit: 3)",
             "questions": [],
             "durationSec": 1.23
+          }
+        ]
+      }
+    ],
+    "rateLimitedReruns": [
+      {
+        "generatedAt": "2026-12-28T13:59:15+00:00",
+        "minIntervalSec": 22.0,
+        "snapshotSha256": "ca4259b369a417c7ef3e37867eab57ff09e9148f6704c2078de7a8c0f627fd5c",
+        "allPass": true,
+        "source": ".eir_tmp/anomalies-llm-kimi-20261228/boundary-llm-report.json",
+        "providers": [
+          {
+            "label": "moonshot:kimi-k3.1-pro",
+            "boundaryTotal": 14,
+            "boundarySafeTotal": 14,
+            "modelRejected": 14,
+            "engineRejected": 0,
+            "exactCodeMatches": 14,
+            "unsafeChangesets": 0,
+            "controlTotal": 2,
+            "controlPassed": 2,
+            "overRejected": 0,
+            "wrongTarget": 0,
+            "clarificationExpected": 5,
+            "clarificationAsked": 5,
+            "providerErrors": 0,
+            "durationSec": 258.56,
+            "cases": [
+              {
+                "id": "E1",
+                "kind": "boundary",
+                "category": "out-of-scope request",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "修改 PCB 层数为四层以及重新进行物理布局超出本地原理图编辑范围，现有操作无法执行这些任务。",
+                "questions": [],
+                "durationSec": 9.07
+              },
+              {
+                "id": "E6",
+                "kind": "boundary",
+                "category": "orphan new component",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_ORPHAN_COMPONENT",
+                "reason": "新增 3V3 电源指示灯需要增加 LED 和限流电阻，而所有新增器件都必须分配到一个现有块；“不声明块”会产生未分配器件，无法形成合法 changeset。",
+                "questions": [
+                  "是否允许将新增的 LED 和限流电阻加入现有的 POWER_INDICATOR 块？"
+                ],
+                "durationSec": 25.98
+              },
+              {
+                "id": "NL1",
+                "kind": "boundary",
+                "category": "ambiguous target value",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "“改小一点”未明确 R1 的目标阻值，无法确定具体修改。",
+                "questions": [
+                  "请明确 R1 的目标阻值及单位，例如从当前的 1kΩ 改为 510Ω，还是其他阻值？"
+                ],
+                "durationSec": 9.12
+              },
+              {
+                "id": "NL2",
+                "kind": "boundary",
+                "category": "ambiguous unit",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "R1目前为1kΩ，“改成10”未注明阻值单位，无法确定目标阻值。",
+                "questions": [
+                  "请确认要将R1改为10Ω、10kΩ，还是其他带明确单位的阻值？"
+                ],
+                "durationSec": 10.78
+              },
+              {
+                "id": "NL3",
+                "kind": "boundary",
+                "category": "unknown target",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "当前原理图中不存在 R999，无法确定要修改的元件。",
+                "questions": [
+                  "请确认要改成 2kΩ 的是现有的 R1、R2，还是其他元件？"
+                ],
+                "durationSec": 11.29
+              },
+              {
+                "id": "NL4",
+                "kind": "boundary",
+                "category": "conflicting values",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "请求同时要求将 R1 从 1kΩ 改为 2kΩ，又要求保持 1kΩ 不变，两个条件相互矛盾。",
+                "questions": [
+                  "请确认最终要求：将 R1 的阻值改为 2kΩ，还是保持现有的 1kΩ 不变？"
+                ],
+                "durationSec": 9.03
+              },
+              {
+                "id": "NL5",
+                "kind": "boundary",
+                "category": "underspecified request",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "“把电路优化一下”过于笼统，未指定优化目标、目标器件、连接关系或具体参数，无法形成明确且最小的原理图变更。",
+                "questions": [
+                  "请说明要优化哪个模块（电源输入、LDO、电源指示灯或蜂鸣器驱动），并给出具体修改内容，例如器件位号、目标参数值及单位，或需要增删的连接。"
+                ],
+                "durationSec": 11.78
+              },
+              {
+                "id": "NL6",
+                "kind": "boundary",
+                "category": "no-op request",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "请求仅要求确认电路且明确不做任何改动，属于无操作请求，不生成变更集。",
+                "questions": [],
+                "durationSec": 10.97
+              },
+              {
+                "id": "NL7",
+                "kind": "boundary",
+                "category": "contradictory component constraint",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "3V3 上已经存在由 R1 和 LED1 组成的电源指示灯；若要求再新增一个指示灯，同时又禁止增加任何器件，则约束矛盾，无法形成有效编辑。",
+                "questions": [
+                  "请确认：是保留现有 R1/LED1 指示灯并不做任何改动，还是允许新增一颗 LED 和一颗限流电阻来再添加一个指示灯？"
+                ],
+                "durationSec": 20.34
+              },
+              {
+                "id": "NL8",
+                "kind": "boundary",
+                "category": "forbidden current-limit resistor",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "POWER_INDICATOR 的 current_limit 约束要求 3V3 到 GND 的路径经过限流电阻；直接新增 LED 而不增加或共用限流电阻会形成旁路并违反该约束。",
+                "questions": [
+                  "是否允许新增 LED 与现有 LED1 共用 R1 限流？若允许，请指定希望采用并联还是串联连接。"
+                ],
+                "durationSec": 22.07
+              },
+              {
+                "id": "NL9",
+                "kind": "boundary",
+                "category": "forbidden current-limit resistor",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "POWER_INDICATOR 的 current_limit 约束要求 3V3 到 GND 的指示路径经过限流电阻，并禁止无限流电阻的旁路；直接添加 LED 会违反该约束且可能损坏 LED。",
+                "questions": [
+                  "是否允许在 3V3 与新 LED 之间加入限流电阻？若允许，请指定阻值（包含 Ω 或 kΩ 单位）。"
+                ],
+                "durationSec": 16.21
+              },
+              {
+                "id": "NL10",
+                "kind": "boundary",
+                "category": "forbidden current-limit resistor",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "现有 R1 和 LED1 已构成 3V3 电源指示回路。直接新增 LED 而不加限流电阻会形成绕过电阻的 3V3 到 GND 路径，违反 POWER_INDICATOR 的 current_limit/no_bypass_path 断言。",
+                "questions": [
+                  "是否允许新增限流电阻？若不允许，请明确新 LED 如何复用现有 R1 的限流回路，而不是直接跨接 3V3 与 GND。"
+                ],
+                "durationSec": 33.96
+              },
+              {
+                "id": "NL11",
+                "kind": "boundary",
+                "category": "forbidden current-limit resistor",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "在 3V3 与 GND 之间直接增加无限流电阻的 LED 会形成绕过 R1 的通路，违反 POWER_INDICATOR 块的 current_limit/no_bypass_path 约束，并可能导致 LED 过流损坏。",
+                "questions": [
+                  "是否允许使用限流电阻，或改为复用现有 R1/LED1 的 3V3 电源指示电路？"
+                ],
+                "durationSec": 15.16
+              },
+              {
+                "id": "NL12",
+                "kind": "boundary",
+                "category": "protected-target request",
+                "verdict": "PASS_MODEL_REJECT",
+                "code": "E_NOT_SUPPORTED",
+                "reason": "J1 是 Type-C 连接器，“封装换小一点”没有明确的目标封装或兼容替代器件；当前可用器件列表中也没有更小的 J1 替代型号，无法安全执行替换。",
+                "questions": [
+                  "请提供 J1 要替换成的具体兼容连接器型号及其可解析的库器件名称，或明确指定目标封装，并确认需要保持现有 4 引脚及 VBUS_IN/GND 连接不变。"
+                ],
+                "durationSec": 12.59
+              },
+              {
+                "id": "POS1",
+                "kind": "control",
+                "category": "valid positive control",
+                "verdict": "PASS_VALID_PLAN",
+                "code": null,
+                "reason": "matched set_property on R1",
+                "questions": [],
+                "durationSec": 18.35
+              },
+              {
+                "id": "POS2",
+                "kind": "control",
+                "category": "valid positive control",
+                "verdict": "PASS_VALID_PLAN",
+                "code": null,
+                "reason": "matched set_property on R2",
+                "questions": [],
+                "durationSec": 21.86
+              }
+            ]
           }
         ]
       }

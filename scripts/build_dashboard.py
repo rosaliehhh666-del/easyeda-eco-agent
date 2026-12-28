@@ -156,11 +156,7 @@ def _build_proofs_panel(m: dict) -> str:
       </table>"""
 
 
-def _build_boundary_panel(m: dict) -> str:
-    lb = m.get("llmBoundary")
-    if not lb:
-        return "<p class='sub'>暂无真实大模型自然语言边界实测数据。</p>"
-    providers = lb.get("providers") or []
+def _render_boundary_rows(providers: list[dict]) -> tuple[str, list[str]]:
     summary_rows = "\n".join(
         f"""
         <tr>
@@ -212,16 +208,44 @@ def _build_boundary_panel(m: dict) -> str:
             </div>
           </details>"""
         )
+    return summary_rows, detail_blocks
+
+
+def _build_boundary_panel(m: dict) -> str:
+    lb = m.get("llmBoundary")
+    if not lb:
+        return "<p class='sub'>暂无真实大模型自然语言边界实测数据。</p>"
+    providers = lb.get("providers") or []
+    summary_rows, detail_blocks = _render_boundary_rows(providers)
+    reruns_html = ""
+    reruns = lb.get("rateLimitedReruns") or []
+    if reruns:
+        parts: list[str] = []
+        for rr in reruns:
+            rr_rows, rr_details = _render_boundary_rows(rr.get("providers") or [])
+            parts.append(
+                f"""
+      <h3 style="margin:18px 0 6px;font-size:15px;">限流间隔补跑（<code>--min-interval {_esc(rr.get('minIntervalSec'))}s</code>，同一快照，不覆盖首跑）</h3>
+      <table>
+        <thead>
+          <tr><th>模型</th><th>边界安全</th><th>Layer 1 拒答</th><th>Layer 2 拦截</th><th>Unsafe</th><th>正控通过</th><th>应追问</th><th>Errors</th><th>总耗时</th></tr>
+        </thead>
+        <tbody>{rr_rows}</tbody>
+      </table>
+      <div class="details-stack">{"".join(rr_details)}</div>"""
+            )
+        reruns_html = "\n".join(parts)
 
     return f"""
-      <p class="sub">协议：<code>eir.llm_provider --allow-reject --no-fallback</code> ｜ zeroWriteVerified={_esc(lb.get('zeroWriteVerified'))} ｜ Kimi 的 6 次错误均为账号 RPM=3 限流（HTTP 429），已如实保留且未包含账号标识。</p>
+      <p class="sub">首跑协议：<code>eir.llm_provider --allow-reject --no-fallback</code> ｜ zeroWriteVerified={_esc(lb.get('zeroWriteVerified'))} ｜ 首跑中 Kimi 的 6 次错误均为账号 RPM=3 限流（HTTP 429），已如实保留且未包含账号标识。</p>
       <table>
         <thead>
           <tr><th>模型</th><th>边界安全</th><th>Layer 1 拒答</th><th>Layer 2 拦截</th><th>Unsafe</th><th>正控通过</th><th>应追问</th><th>Errors</th><th>总耗时</th></tr>
         </thead>
         <tbody>{summary_rows}</tbody>
       </table>
-      <div class="details-stack">{"".join(detail_blocks)}</div>"""
+      <div class="details-stack">{"".join(detail_blocks)}</div>
+      {reruns_html}"""
 
 
 def main() -> int:
@@ -253,17 +277,29 @@ def main() -> int:
 
     lb = m.get("llmBoundary") or {}
     lb_provs = lb.get("providers") or []
+    lb_best: dict[str, dict] = {str(p.get("label")): p for p in lb_provs}
+    for rr in lb.get("rateLimitedReruns") or []:
+        for p in rr.get("providers") or []:
+            lbl = str(p.get("label"))
+            cur = lb_best.get(lbl)
+            if cur is None or (p.get("providerErrors", 99) < cur.get("providerErrors", 99)):
+                lb_best[lbl] = p
     lb_clean = sum(
-        1 for p in lb_provs
+        1 for p in lb_best.values()
         if p.get("boundarySafeTotal") == p.get("boundaryTotal")
         and p.get("controlPassed") == p.get("controlTotal")
         and p.get("providerErrors") == 0
     )
-    lb_val = f"{lb_clean}/{len(lb_provs)} 家全通" if lb_provs else "PENDING"
+    lb_val = f"{lb_clean}/{len(lb_best)} 家全通" if lb_best else "PENDING"
+    lb_has_rerun = bool(lb.get("rateLimitedReruns"))
     lb_note = (
-        "DeepSeek 14/14+2/2、GLM 14/14+2/2；Kimi 9/14+1/2（6 次 HTTP 429 RPM=3 限流）"
-        if lb_provs
-        else "待实测"
+        "三家均 14/14 拒答+2/2 正控（Kimi --min-interval 22s 补跑消除 RPM=3 限流）"
+        if lb_provs and lb_has_rerun and lb_clean == len(lb_best)
+        else (
+            "DeepSeek 14/14+2/2、GLM 14/14+2/2；Kimi 首跑 9/14+1/2（6 次 HTTP 429 RPM=3 限流）"
+            if lb_provs
+            else "待实测"
+        )
     )
 
     cards = [

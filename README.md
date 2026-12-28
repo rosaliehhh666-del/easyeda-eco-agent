@@ -16,15 +16,15 @@
 3. **改坏能恢复**：任一步失败自动回滚，回滚后工程与原始文件逐字节一致；
 4. **全程可复现**：改动记录可离线重放，评委**不需要模型或 API Key**。
 
-**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· AD131M04 新增 TP1 结构性案例（DeepSeek Chat 真实模型额外 1 次 PASS）· 事务故障恢复与网表语义测试已补齐 · 当前工作区全量单元测试 **330 passed**（含 planner 边界 2 项 + 只读审查原型 6 项） · 新增自然语言边界集 **14/14 安全拒绝、零写入**（相关 selftest 5/5 PASS；未调用真实模型，模型追问行为不在本次结论内）· 最近一次全量 selftest 为 33 PASS / 0 FAIL / 3 SKIP（默认配置无真实模型 provider；历史配置下 36/36 见 API-32）。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
+**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· AD131M04 新增 TP1 结构性案例（DeepSeek Chat 真实模型额外 1 次 PASS）· 事务故障恢复与网表语义测试已补齐 · 当前工作区全量单元测试 **359 passed**（含 change-review 升级、真实大模型 `plan-rejection/v1` 边界协议、scaffold 增强与看板校验测试） · 离线自然语言边界集 **14/14 安全拒绝、零写入** + **真实大模型边界实测（`--allow-reject --no-fallback`，14 边界 + 2 正控）**：DeepSeek V4 Pro **14/14+2/2**、GLM-5.3-Flash **14/14+2/2**、Kimi K3.1 Pro 首跑 9/14+1/2（6 次 HTTP 429 RPM=3 限流）→ `--min-interval 22` 补跑 **14/14+2/2**（零误放行、零误拒、`NL7–NL11` 应追问 5/5）· 最近一次全量 selftest 为 33 PASS / 0 FAIL / 3 SKIP（默认配置无真实模型 provider；历史配置下 36/36 见 API-32）。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
 
 > **术语一句话版（正文仍用精确术语，这里给评委/新读者）**：**变更单（changeset）**= 给编辑器的改动清单；**blocks / 意图断言**= 你声明的「哪些器件属于哪块电路、必须满足什么条件」；**四哈希**= 原始文件 / 电路连接 / 设计意图 / 受保护对象的 4 个指纹；**三证**= 读回、落盘哈希、独立网表三重验证；**回滚**= 失败自动恢复原样；**selftest**= 把验收表逐条真跑一遍。
 
-> **当前状态（2026-12-28）**：`main` 已含 `52f144e`（planner 模糊/冲突请求拒绝）、`085dda0`（文档与看板同步）、`7d7964f`（标明实验边界的只读变更审查原型）。全量单测 **330 passed**；自然语言边界集 **14/14** 拒绝且项目副本零写入，相关 selftest G2/G10/G17/E1/E6 **5/5 PASS**。最近一次全量 selftest 为 **33 PASS / 0 FAIL / 3 SKIP**（M1–M3 因默认 `providers.yaml` 仅配置离线模板而跳过）；历史 **36/36** 仍仅指 API-32 记录。边界集为离线 built-in planner 的行为测试，不代表真实大模型已学会追问或拒绝；`cases/change-review/` 为合成夹具的实验原型（只读、需手工提供快照/可选 BOM，不写工程、不判电气等效、不代表 P1 个案复现）。2 块真实板 + 真实模型端到端 4 次 PASS；TP1 结构案例；5/5 错误拦截；clean commit `3bca1cf` 上 DeepSeek + GLM + Kimi 同版 T1 矩阵 **3/3 PASS**（`baselineMet=true`、`bonusMet=true`）；视频仍待上传 B 站并回填链接。详见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md)。
+> **当前状态（2026-12-28）**：`main` 已合入阶段升级（提交 `61c8c7a` / `848849f` / `64bacdc` 及限流补跑与文档同步），核心 `executor.py` / `verify.py` / `snapshot.py` / `changeset.py` 保持冻结零改动。全量单测 **359 passed**；离线自然语言边界集 **14/14** 拒绝且零写入；真实大模型 `--allow-reject --no-fallback` 边界实测（14 边界 + 2 正控 `POS1/POS2`）中 DeepSeek、GLM 首跑即 **14/14 + 2/2**，Kimi 首跑 9/14 + 1/2（6 次 HTTP 429 RPM=3 限流），`--min-interval 22` 补跑 **14/14 + 2/2**（API-47）。`cases/change-review/` 已支持直连本地 `.eprj3` 工程、`--auto-bom`、跨实例一致性规则与 HTML/CSV 报告（实机 `zero_write_verified=true`，已如实记录 `footprintName` 与 BOM 完整封装名的口径差异；仍为实验性只读原型，未接强制发版基线钩子，不代表 P1 个案复现，API-46）。`eir scaffold --review-draft` 与交互式四面板看板 `docs/dashboard.html` 已升级验证（API-48）。最近一次全量 selftest 为 **33 PASS / 0 FAIL / 3 SKIP**（历史 **36/36** 仍仅指 API-32 记录）；clean commit `3bca1cf` 上 DeepSeek + GLM + Kimi 同版 T1 矩阵 **3/3 PASS**（`baselineMet=true`、`bonusMet=true`）；视频仍待上传 B 站并回填链接。详见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md)。
 
 | 验收项 | 结果 | 证据 |
 |---|---|---|
-| 单元测试 | **当前工作区 330 passed**（冻结复现包 306 passed 为历史基线） | `uv run python -m unittest discover -s tests` |
+| 单元测试 | **当前工作区 359 passed**（冻结复现包 306 passed 为历史基线） | `uv run python -m unittest discover -s tests` |
 | 案例真实客户端实跑 | T1（rounds=2 纠错轨迹 + 逐轮 replay 一致）、T2（删块保测试点，BOM `+0/-4`、回归 4/4）、T3（供电换型，BOM `+0/-4`、网络身份 `+2/-3`、footprint J1 受保护）、**真实板 AD131M04**（50 器件，SPI 串阻 R9–R14 `33Ω→22Ω`、`J5`/`SMA1–4`/`U1`/`X1`/`L1` 封装受保护（8/8），tx `COMMITTED` / verify 6/6 PASS）、**第二块真实板 POWER**（6 页电源保护板，`R29–R31 100kΩ→47kΩ`，intent 13/13、regression 4/4、protected 7/7、tx `COMMITTED`）、N1 回归反例、E1–E7、F1–F6 故障注入、golden 回环 —— **全 PASS** | `docs/07` API-19…37；一键 `bash cases/run-all.sh`（真实板本地无工程时自动 SKIP） |
 | **真实模型端到端改真实板（跨板）** | **2 块真实板 × 2 家真实模型 = 4 次 PASS**（`run_llm.py`，**均不使用 spec.json**，仅 `eir-llm-provider` → 白名单/断言/verify；`src/eir/` 零改动）：`AD131M04`（DeepSeek `deepseek-chat`、GLM `glm-5.3-flash`：各 2 轮有界自修复，六段全绿，intent 11/11、regression 5/5、protected 8/8、`bomDelta changed=6`）；`POWER`（DeepSeek、GLM 各 2 轮，`tx=COMMITTED`、`expected_changes=MATCH`、intent 13/13、regression 4/4、protected 7/7、`bomDelta changed=3`；`global` 仅基线既有跨页 `VBUS` 告警） | `docs/07` API-35/37；`docs/13` §10、§10.1 |
 | **真实结构性案例（AD131M04 TP1）** | 在 `3.3V_A` 新增测试点 TP1；真实模型 DeepSeek Chat 首轮计划通过白名单，`tx=COMMITTED`，verify 六段全 PASS（intent 11/11、regression 5/5、protected 8/8），应用后独立快照确认库器件和单针网络 | `cases/real-ad131m04-tp1/`；`docs/07` API-39；`docs/13` §12 |
@@ -189,9 +189,9 @@ bash cases/run-all.sh [--out <dir>] [--with-matrix]
 
 # 单独运行（请对基线副本操作，不要直接改 cases/_baseline/board）
 eir snapshot --project <copy> --blocks cases/_baseline/blocks.yaml --out snap.json
-# 从快照生成可审阅的意图、回归与封装保护草稿（输出目录必须不存在）
+# 从快照生成可审阅的意图、回归、封装保护（含电源/地推断、同类组与优先级分级）及可选 change-review 一致性草稿
 eir snapshot --project <copy> --out snap.json
-eir scaffold --snapshot snap.json --out scaffold/
+eir scaffold --snapshot snap.json --out scaffold/ --review-draft
 eir intent lint --snapshot snap.json --blocks scaffold/blocks.yaml
 eir intent run --snapshot snap.json --blocks scaffold/blocks.yaml
 eir regression run --suite scaffold/tests.yaml --after snap.json
@@ -266,7 +266,7 @@ eir selftest --all --project cases/_baseline/board --providers providers.local.y
 | **F1–F6** 故障注入 | 读回不一致 / 持久化超时 / 网表失败 / 运行中人工修改 / 回滚中断 / 模型越权 | 分别回滚、降级标注、BLOCKED、零写入或中止；回滚中断 → 退出码 4 |
 | **T2** 删除功能块（已实跑） | 「删掉蜂鸣器驱动电路，但测试点和丝印要保留」 | 4×`remove_component(withWires)` + `disconnect_pin TP3.1` + `removeBlock`；BOM `+0/-4`、网络 `+2/-5`；回归 4/4、verify 六段全 PASS；`set_no_connect` BETA 降级入报告 |
 | **T3** 供电换型（已实跑，可选加分） | 「5V 输入改 3.3V 直供，去掉 LDO；Type-C 封装不许改」 | 4×`remove_component` + F1.2/TP1.1 重接 3V3 直供 + `removeBlock LDO_RAIL`（断言随块显式失效）；BOM `+0/-4`、网络身份 `+2/-3`（5V 并入 3V3）；verify 六段全 PASS（intent 5/5、regression 3/3、protected 1/1 footprint J1、trace 3/3）；`degraded=[]` |
-| **Change review**（实验性只读原型） | 合成跨页 LDO 参数、属性与外部 BOM 夹具 | 对照显式期望变更，标出漏改/额外改动、网络变化及所选 BOM 字段不一致；需手动提供快照/可选 BOM，尚无自动基线捕获或工程内 BOM 读取，不写工程、不判电气等效、不代表 P1 原工程复现。命令和边界见 [`cases/change-review/README.md`](cases/change-review/README.md) |
+| **Change review**（实验性只读原型） | 合成跨页 LDO 夹具 + 实机 `.eprj3` 副本 `--auto-bom` 冒烟 | 支持直连本地 `.eprj3`、`--auto-bom`（`zero_write_verified=true`）、`consistency_rules` 与 HTML/CSV 归档报告；实机 `footprintName` 短标签与 BOM 完整封装名存在已知口径差异（3 字段 16/16 一致）；仍无强制发版基线钩子，不写工程、不判电气等效、不代表 P1 原工程复现。命令和边界见 [`cases/change-review/README.md`](cases/change-review/README.md) |
 
 一键回归（`bash cases/run-all.sh`）预期：
 
@@ -328,7 +328,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/04-测试案例.md](docs/04-测试案例.md) | T1/T2/T3、I1–I6、N1、F1–F6、E1–E7、golden |
 | [docs/05-里程碑.md](docs/05-里程碑.md) | M0–M4 排期、决策门、commit 节奏 |
 | [docs/06-报名立项表填写.md](docs/06-报名立项表填写.md) | 报名资料（已提交，不改） |
-| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…45 逐条实测事实（屏障 BETA、导出走 invoke、本地文件夹工程写入/回滚、真实模型矩阵与历史 36/36 全量自检、PCB-ECO 探测、TP1 结构性案例、Kimi provider、三家同跑复核、快照脚手架与两家/三家同版 clean 矩阵等） |
+| [docs/07-API核实记录.md](docs/07-API核实记录.md) | API-1…48 逐条实测事实（屏障 BETA、导出走 invoke、写入/回滚、多模型矩阵与历史 36/36 自检、PCB-ECO 探测、TP1 案例、Kimi 接入、两家/三家同版 clean 矩阵、只读审查直连与 BOM 口径差异、真实大模型 `plan-rejection/v1` 边界实测、脚手架增强与交互式看板） |
 | [docs/08-方案评审与合并.md](docs/08-方案评审与合并.md) | v0.4 合并纪要（采纳与裁剪项） |
 | [docs/09-总览与防跑偏.md](docs/09-总览与防跑偏.md) | 一页看清边界、现状与下一步 |
 | [docs/10-API-Key申请指引.md](docs/10-API-Key申请指引.md) | 智谱 / DeepSeek Key 申请与环境变量注入 |

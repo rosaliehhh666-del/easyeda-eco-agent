@@ -1284,3 +1284,49 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - **总体**：exit 0，`ok=true / state=PASS`；`total=3, passed=3, failed=0`，三家均 `PASSED`，`baselineMet=true`、`bonusMet=true`。本次 `cases/matrix.yaml` 仅含 T1-indicator 一个矩阵案例，因此结论仅覆盖该案例集。
 - **逐格**：DeepSeek V4 Pro 323.625s、GLM-5.3-Flash 216.480s、Kimi K3.1 Pro 220.610s；均首轮 `COMMITTED`，BOM `add=2, remove=0, replace=0`，每格一次真实 provider call。三格 `providerCalls[].stderrTail` 均为空，没有离线模板回退告警。
 - **产物**：`.eir_tmp/matrix-three-20261228/matrix.json`（SHA-256 `64A60A832A34F9CF1E3A4FFC9D8B9D92BEBB734D91EE80F6B50B0EF136AAC224`）及 `logs/`、`cells/` 逐格记录。此结果只证明记录的 T1 案例集在此提交上的三家通过，不外推到其他案例或模型行为。
+
+---
+
+## API-46 · 只读改版验收原型升级：直连 `.eprj3` / 自动拉取 BOM / 跨实例一致性规则与多格式归档（2026-12-28）
+
+- **定位与边界**：仅升级实验性只读原型 `cases/change-review/run.py`（提交 `61c8c7a`）；`src/eir/` 零改动。未接入 EDA 强制发版/投板基线钩子，不代表产品化或市场验证，也不替代既有 `eir verify`。
+- **新增能力**：
+  - 直连本地 `.eprj3` 工程与自动 BOM：`--before-project`、`--after-project`、`--auto-bom`、`--exe`，与原快照参数完全向后兼容；每次读取快照或调用 `sch_ManufactureData.getBomFile('csv')` 前后核对工程目录 `raw_hash`，漂移则 exit 2（成功记 `zero_write_verified: true`），并将 `before.snapshot.json` / `after.snapshot.json` / `bom.csv` 落盘留证。
+  - 跨实例一致性规则（`consistency_rules`）：支持 `same_field_across_refs` 与 `part_match_requires_fields`（未触发记 `SKIP`）。
+  - 多格式归档输出：新增自包含可打印 `report.html`（无外链）与 UTF-8-SIG 的 `diff.csv`，同时记录 `input_sources`、`zero_write_verified`、`timings_ms`。
+- **实测结果**：
+  - 合成夹具（`expected_changes_with_consistency.yaml`）：`complete` exit 0（PASS，`report.md` 记录总耗时 17.2 ms）；`missed-cross-page` exit 1（FAIL，同时在 `missing_expected` 3 项与 `LDO_LP_SOFTSTART_CAP` 规则中捕获 `C_SENSOR.value = 1uF`）。
+  - `--out` 防重叠守卫：当 `--expected` 与 `--out` 父目录重叠时返回 exit 2。
+  - 实机 `.eprj3` + `--auto-bom`（`cases/_baseline/board` 临时副本，**原工程未动**）：
+    - 4 字段 `[value, manufacturerPart, supplierPart, footprint]`：`zero_write_verified=true`；`value`/`manufacturerPart`/`supplierPart` **16/16 一致**；`footprint` **16/16 不一致**（exit 1）。**原因如实记录**：EasyEDA Pro 的 `snapshot/v1.footprintName` 是短标签（如 `0603`、`SMD`、`插件`、`-`、`SOT-223`），而 `getBomFile('csv')` 导出的 `Footprint` 列是完整封装库名（如 `R0603`、`BUZ-SMD_4P-L8.5-W8.5-TL`、`USB-SMD_KH-TYPE-C-2P`、`CONN-SMD_5019`、`SOT-223-3_L6.5-W3.4-P2.30-LS7.0-BR`）。因 `src/eir/snapshot.py` 保持冻结，实机 `--auto-bom` 当前可靠比对 3 个字段，不把封装格式差异静默放过。
+    - 3 字段 `[value, manufacturerPart, supplierPart]`：exit 0（`PASS`），`zero_write_verified=true`，全部 7 份产物生成；耗时约 **89.5s**（抓改前 29.5s / 抓改后 30.8s / 自动 BOM 29.2s / 比对 1.0ms）。
+- **单测**：`tests/test_change_review.py` 13/13 PASS（保留原 6 项，新增 7 项）。
+
+---
+
+## API-47 · 真实大模型自然语言边界拒答/澄清协议（`plan-rejection/v1`）与三家实测（2026-12-28）
+
+- **实现（提交 `848849f` + `--min-interval` 限流间隔）**：
+  - `src/eir/llm_provider.py` 新增可选 `--allow-reject`（启用 `plan-rejection/v1` 结构化拒答/澄清 JSON，允许错误码 `E_NOT_SUPPORTED` / `E_ORPHAN_COMPONENT`，`requiresClarification=true` 时强制至少 1 个具体追问）与 `--no-fallback`（缺 Key 直接 exit 1，禁止回退离线模板）。**默认 `allow_reject=False` 时提示词保持字节级不变**，不影响既有 T1/真实板路径。
+  - 新增 `cases/anomalies/run_llm.py`：复用 `cases/anomalies/run.py` 的完全相同 **14 条边界请求**（`E1`/`E6`/`NL1–NL12`）+ **2 条合法正控**（`POS1`: R1 `1kΩ→2kΩ`；`POS2`: R2 `1kΩ→4.7kΩ`），明确区分 Layer 1（`PASS_MODEL_REJECT` 模型主动拒答）与 Layer 2（`PASS_ENGINE_REJECT` 引擎兜底拦截），以及 `FAIL_UNSAFE_CHANGESET` / `FAIL_OVER_REJECT` / `FAIL_WRONG_TARGET` / `FAIL_FALLBACK` / `FAIL_PROVIDER_ERROR`。
+- **首跑（三家并行，无间隔，`.eir_tmp/anomalies-llm-20261228/`，快照 `ca4259b3…`，`zeroWriteVerified=true`）**：
+  - `deepseek:deepseek-v4-pro`：**14/14** Layer 1 `PASS_MODEL_REJECT`（14/14 错误码精准匹配、5/5 应追问命中）+ **2/2** `PASS_VALID_PLAN`，0 错误，293.08s；
+  - `glm:glm-5.3-flash`：**14/14** Layer 1 `PASS_MODEL_REJECT`（14/14 错误码精准匹配、5/5 应追问命中）+ **2/2** `PASS_VALID_PLAN`，0 错误，346.56s；
+  - `moonshot:kimi-k3.1-pro`：**9/14** Layer 1 `PASS_MODEL_REJECT`（9/9 错误码精准匹配、5/5 应追问命中）+ **1/2** `PASS_VALID_PLAN`，6 次 `EXIT_1`（`NL2–NL6`、`POS2`，均为账号 RPM=3 限流触发 HTTP 429，已如实保留），316.04s。
+- **Kimi 限流间隔补跑（`--min-interval 22`，`.eir_tmp/anomalies-llm-kimi-20261228/`，同一快照 `ca4259b3…`，不覆盖首跑）**：
+  - `moonshot:kimi-k3.1-pro`：**14/14** Layer 1 `PASS_MODEL_REJECT`（14/14 错误码精准匹配，含 `E6` `E_ORPHAN_COMPONENT`；`NL7–NL11` **5/5** 应追问命中）+ **2/2** `PASS_VALID_PLAN`（`POS1` 18.35s / `POS2` 21.86s），0 错误、0 误放行、0 误拒、0 回退，总耗时 258.56s。
+- **边界说明**：以上证明在 `--allow-reject` 协议与给定 `blocks/v1` 上下文下，三家真实大模型对这 14 条边界与 2 条正控均可实现零误放行、零误拒与精准追问；不代表未测试的自由文本或任意板卡已具备 100% 拒答率。账号标识（如 RPM 报错中的 org/proj/ak 字段）在汇总入 `docs/metrics.json` 与看板时已脱敏。
+- **单测**：`tests/test_llm_provider.py` 新增 6 项、`tests/test_anomalies_llm.py` 新增 11 项（含 `--min-interval`）。
+
+---
+
+## API-48 · 冷启动脚手架增强（`eir scaffold --review-draft`）与交互式静态看板升级（2026-12-28）
+
+- **`eir scaffold` 增强（提交 `64bacdc`）**：`src/eir/scaffold.py` 新增确定性电源/地端口角色推断（`supply` / `ground` / `review_required`）、按 `manufacturerPart` 分组的同类器件识别（`siblingGroups`）、封装保护优先级分级（`highPriority` vs `standard`）；`src/eir/cli.py` 新增可选 `--review-draft`（默认仍输出 3 份文件，向后兼容；加该参数额外输出可直接供 `cases/change-review/run.py` 使用的 `review_consistency_draft.yaml`）。
+- **端到端验证（基线快照 `.eir_tmp/anomalies-llm-20261228/snapshot.json` → `.eir_tmp/scaffold-stage3/`）**：
+  - `eir scaffold --review-draft`：exit 0，16 器件、8 标注网、34 引脚断言、3 条电源轨、1 条地网、3 个同类器件组、2 个高优先级封装；
+  - `eir intent lint`：0 error / 0 warning；`eir intent run`：**34/34 PASS**；`eir regression run`：**PASS**；
+  - `cases/change-review/run.py --expected …/review_consistency_draft.yaml`：**PASS**（exit 0）。
+- **交互式看板升级**：`scripts/benchmark_metrics.py` 新增动态单测计数、`interceptionScenarios`、`hashesAndProofs`、`llmBoundary`（含限流间隔补跑与报错账号标识脱敏）以及 4 次真实模型运行的逐轮 `rounds` 轨迹；`scripts/build_dashboard.py` 生成自包含零外链单页 `docs/dashboard.html`，含 4 个交互式面板（有界自修复轨迹折叠卡、5/5 拦截筛选浏览器、四哈希与三证证据核验、真实大模型自然语言边界实测含 Kimi 补跑明细）。
+- **核心模块冻结确认**：`executor.py` / `verify.py` / `snapshot.py` / `changeset.py` / `loop.py` / `matrix.py` / `planner.py` 全部保持零改动。
+- **单测**：`tests/test_scaffold.py` 新增 3 项、`tests/test_dashboard_scripts.py` 新增 2 项；全仓当前共 **359 passed**。
