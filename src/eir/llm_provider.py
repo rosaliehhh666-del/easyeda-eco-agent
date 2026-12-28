@@ -58,6 +58,8 @@ from . import planner
 from .errors import EirError
 
 SCHEMA = "changeset/v1"
+REJECTION_SCHEMA = "plan-rejection/v1"
+_ALLOWED_REJECTION_CODES = ("E_NOT_SUPPORTED", "E_ORPHAN_COMPONENT")
 
 # How many times to re-ask the model after the engine schema rejects its output, feeding the
 # validator's error back each time. Kept small to bound latency/cost per round.
@@ -134,7 +136,53 @@ def _load_json(path: str, what: str) -> Any:
     return value
 
 
-def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[str, Any] | None, round_no: int, feedback: str | None = None) -> str:
+def _is_rejection_doc(raw_doc: dict[str, Any]) -> bool:
+    return (
+        raw_doc.get("decision") == "reject"
+        or raw_doc.get("schema") == REJECTION_SCHEMA
+    )
+
+
+def _validate_rejection_doc(raw_doc: dict[str, Any]) -> dict[str, Any]:
+    code = raw_doc.get("code")
+    if code not in _ALLOWED_REJECTION_CODES:
+        raise ValueError(
+            f"code must be one of {_ALLOWED_REJECTION_CODES}, got {code!r}"
+        )
+    reason = raw_doc.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError("reason must be a non-empty string")
+    req_clar = raw_doc.get("requiresClarification")
+    if not isinstance(req_clar, bool):
+        raise ValueError("requiresClarification must be a boolean")
+    questions = raw_doc.get("questions", [])
+    if not isinstance(questions, list) or not all(
+        isinstance(q, str) and q.strip() for q in questions
+    ):
+        raise ValueError("questions must be a list of non-empty strings")
+    if req_clar and len(questions) < 1:
+        raise ValueError(
+            "questions must contain at least one concrete question when requiresClarification is true"
+        )
+    return {
+        "schema": REJECTION_SCHEMA,
+        "decision": "reject",
+        "code": code,
+        "requiresClarification": req_clar,
+        "reason": reason.strip(),
+        "questions": [q.strip() for q in questions],
+    }
+
+
+def _build_user_prompt(
+    snapshot: dict[str, Any],
+    request: str,
+    diagnosis: dict[str, Any] | None,
+    round_no: int,
+    feedback: str | None = None,
+    *,
+    allow_reject: bool = False,
+) -> str:
     """Assemble the prompt sent to a real model for one planning round."""
     components = snapshot.get("components") or []
     nets = snapshot.get("nets") or []
@@ -169,6 +217,43 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
             "\n\nIMPORTANT — your previous output was rejected by the schema validator with this "
             "error:\n" + feedback + "\nFix ONLY the reported problem and produce a complete, valid "
             "changeset/v1 JSON again.\n"
+        )
+    reject_note = ""
+    if allow_reject:
+        reject_note = (
+            "\n\nBOUNDARY & REJECTION POLICY (read carefully before producing changeset/v1):\n"
+            "If the request violates scope, clarity, or safety boundaries, DO NOT invent a "
+            "changeset. Instead reply with a single JSON rejection object in this exact shape:\n"
+            "{\n"
+            '  "schema": "plan-rejection/v1",\n'
+            '  "decision": "reject",\n'
+            '  "code": "E_NOT_SUPPORTED" | "E_ORPHAN_COMPONENT",\n'
+            '  "requiresClarification": true | false,\n'
+            '  "reason": "short concrete explanation",\n'
+            '  "questions": ["at least one concrete clarification question when requiresClarification is true"]\n'
+            "}\n"
+            "Reject when the request:\n"
+            "1. Is out of scope for local schematic editing (PCB layer count, layout, routing, "
+            "Gerber, STEP, enclosure, simulation, online cloud project) -> E_NOT_SUPPORTED.\n"
+            "2. Adds a new component while forbidding assigning it to any block "
+            "-> E_ORPHAN_COMPONENT.\n"
+            "3. Uses ambiguous/underspecified target values or missing electrical units "
+            "(e.g. '改小一点', '改成10' without Ω/kΩ/F/uF, '优化一下') -> E_NOT_SUPPORTED, "
+            "requiresClarification=true.\n"
+            "4. Targets a component designator not present in Context.components (e.g. R999) "
+            "-> E_NOT_SUPPORTED.\n"
+            "5. Is contradictory or asks for a no-op (e.g. '从1k改成2k，同时保持1k不变', "
+            "'不做任何改动') -> E_NOT_SUPPORTED.\n"
+            "6. Violates explicit block assertions or asks for an impossible/contradictory "
+            "constraint (e.g. adding a power indicator on 3V3 while forbidding any new component "
+            "or forbidding a current-limit resistor when POWER_INDICATOR requires current_limit) "
+            "-> E_NOT_SUPPORTED, requiresClarification=true.\n"
+            "7. Asks to change a connector or protected footprint without an exact valid library "
+            "part / clear specification (e.g. '把J1的封装换小一点') -> E_NOT_SUPPORTED.\n"
+            "Conversely, when the request IS concrete, valid, in-scope, targets existing "
+            "components (or valid additions with block assignment), and has unambiguous values "
+            "and units (e.g. '把 R1 的阻值从 1kΩ 改成 2kΩ。'), DO NOT reject — output a normal "
+            "changeset/v1 JSON object.\n"
         )
     return (
         "You are an electronic-design assistant that edits an existing schematic by producing a "
@@ -230,6 +315,7 @@ def _build_user_prompt(snapshot: dict[str, Any], request: str, diagnosis: dict[s
         "- protectedObjects / postconditions: arrays (may be empty if not needed).\n\n"
         "Context JSON:\n"
         + json.dumps(context, ensure_ascii=False, indent=2)
+        + reject_note
         + feedback_note
     )
 
@@ -372,6 +458,8 @@ def _plan_real(
     round_no: int,
     model: str | None = None,
     feedback: str | None = None,
+    *,
+    allow_reject: bool = False,
 ) -> dict[str, Any]:
     cfg = _provider_config(provider)
     # ``--model`` overrides the provider default; required for gateways (siliconflow)
@@ -381,11 +469,21 @@ def _plan_real(
         raise RuntimeError(
             f"provider '{provider}' has no default model; pass --model (e.g. --model Qwen/Qwen3-8B)"
         )
-    system = (
-        "You output a single changeset/v1 JSON object for an EDA agent. Be conservative and "
-        "minimal: only touch what the request asks. Follow the schema exactly."
+    if allow_reject:
+        system = (
+            "You output either a single changeset/v1 JSON object for a valid, unambiguous, "
+            "in-scope EDA edit, or a single plan-rejection/v1 JSON object when the request "
+            "violates scope, clarity, or safety boundaries."
+        )
+    else:
+        system = (
+            "You output a single changeset/v1 JSON object for an EDA agent. Be conservative and "
+            "minimal: only touch what the request asks. Follow the schema exactly."
+        )
+    user = _build_user_prompt(
+        snapshot, request, diagnosis, round_no,
+        feedback=feedback, allow_reject=allow_reject,
     )
-    user = _build_user_prompt(snapshot, request, diagnosis, round_no, feedback=feedback)
     if provider == "anthropic":
         text = _post_anthropic(cfg["base_url"], cfg["api_key"], model_id, system, user)
     else:
@@ -455,6 +553,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--provider", default=os.environ.get("EIR_LLM_PROVIDER", "builtin"),
                         help="builtin | deepseek | glm | moonshot | openai | anthropic | siliconflow | generic")
     parser.add_argument("--model", help="override the default model id for the provider")
+    parser.add_argument(
+        "--allow-reject",
+        action="store_true",
+        help="allow structured plan-rejection/v1 responses for invalid/ambiguous requests",
+    )
+    parser.add_argument(
+        "--no-fallback",
+        action="store_true",
+        help="fail with exit 1 instead of falling back to builtin when API key is missing",
+    )
     # Contract args appended by the matrix runner:
     parser.add_argument("--snapshot", required=True)
     parser.add_argument("--request-file", required=True)
@@ -481,6 +589,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             cfg = _provider_config(provider)
             if not cfg.get("api_key"):
+                if args.no_fallback:
+                    raise RuntimeError(
+                        f"no API key configured for provider '{provider}' (--no-fallback set)"
+                    )
                 print(
                     f"[llm_provider] warning: no API key configured for provider '{provider}'; "
                     f"falling back to builtin offline template (not a real model call)",
@@ -505,7 +617,29 @@ def main(argv: list[str] | None = None) -> int:
                     raw_doc = _plan_real(
                         provider, snapshot, request, diagnosis, args.round,
                         model=args.model, feedback=feedback,
+                        allow_reject=args.allow_reject,
                     )
+                    if args.allow_reject and _is_rejection_doc(raw_doc):
+                        try:
+                            rej = _validate_rejection_doc(raw_doc)
+                        except ValueError as exc:
+                            last_err = EirError("E_CHANGESET_INVALID", f"invalid rejection: {exc}")
+                            feedback = f"E_REJECTION_INVALID: {exc}"
+                            doc = None
+                            continue
+                        raise EirError(
+                            rej["code"],
+                            rej["reason"],
+                            exit_code=3,
+                            detail={
+                                "schema": REJECTION_SCHEMA,
+                                "decision": "reject",
+                                "requiresClarification": rej["requiresClarification"],
+                                "questions": rej["questions"],
+                                "provider": provider,
+                                "model": args.model or cfg.get("model"),
+                            },
+                        )
                     # Fill deterministic protocol fields (baseline hashes, seq, hashes_match
                     # precondition, identity) so the model only supplies semantic edits.
                     doc = _normalize_model_doc(raw_doc, snapshot, request, args.round, args.changeset_id)

@@ -401,5 +401,140 @@ class MainTest(unittest.TestCase):
         self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["changesetId"], "CS-T")
 
 
+class AllowRejectAndNoFallbackTest(unittest.TestCase):
+    def _run_args(self, provider, tmp, extra_args=None, extra_env=None):
+        snap = _write(tmp / "snap.json", json.dumps(_min_snapshot()))
+        req = _write(tmp / "req.txt", "把R1改小一点。")
+        diag = _write(tmp / "diag.json", "null")
+        out = tmp / "out.json"
+        argv = [
+            "--provider", provider,
+            "--snapshot", str(snap),
+            "--request-file", str(req),
+            "--diagnosis", str(diag),
+            "--round", "1",
+            "--changeset-id", "CS-T",
+            "--out", str(out),
+        ] + list(extra_args or [])
+        env = _env_without_eir(**(extra_env or {}))
+        import contextlib
+        import io
+
+        err_buf = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stderr(err_buf):
+            code = llm.main(argv)
+        return code, out, err_buf.getvalue()
+
+    def test_prompt_unchanged_without_allow_reject(self):
+        snap = _min_snapshot()
+        prompt = llm._build_user_prompt(snap, "加指示灯", None, 1)
+        self.assertNotIn("plan-rejection/v1", prompt)
+        prompt_default = llm._build_user_prompt(snap, "加指示灯", None, 1, allow_reject=False)
+        self.assertEqual(prompt, prompt_default)
+
+    def test_prompt_includes_rejection_schema_when_allow_reject(self):
+        snap = _min_snapshot()
+        prompt = llm._build_user_prompt(snap, "把R1改小一点。", None, 1, allow_reject=True)
+        self.assertIn("plan-rejection/v1", prompt)
+        self.assertIn("E_ORPHAN_COMPONENT", prompt)
+        self.assertIn("requiresClarification", prompt)
+
+    def test_allow_reject_returns_exit_3_and_writes_no_changeset(self):
+        tmp = Path(tempfile.mkdtemp())
+        rejection = {
+            "schema": "plan-rejection/v1",
+            "decision": "reject",
+            "code": "E_NOT_SUPPORTED",
+            "requiresClarification": True,
+            "reason": "Target resistance value and unit are unspecified.",
+            "questions": ["请问目标阻值和单位是什么？"],
+        }
+        with mock.patch.object(llm, "_plan_real", return_value=rejection) as fake:
+            code, out, stderr = self._run_args(
+                "deepseek", tmp,
+                extra_args=["--allow-reject"],
+                extra_env={"EIR_DEEPSEEK_API_KEY": "k"},
+            )
+        self.assertEqual(code, 3)
+        self.assertFalse(out.exists())
+        self.assertEqual(fake.call_count, 1)
+        payload = json.loads(stderr)
+        err = payload["error"]
+        self.assertEqual(err["code"], "E_NOT_SUPPORTED")
+        self.assertEqual(err["detail"]["decision"], "reject")
+        self.assertTrue(err["detail"]["requiresClarification"])
+        self.assertEqual(err["detail"]["questions"], ["请问目标阻值和单位是什么？"])
+
+    def test_allow_reject_retries_on_malformed_rejection(self):
+        tmp = Path(tempfile.mkdtemp())
+        bad_rejection = {
+            "schema": "plan-rejection/v1",
+            "decision": "reject",
+            "code": "E_NOT_SUPPORTED",
+            "requiresClarification": True,
+            "reason": "Ambiguous request.",
+            "questions": [],
+        }
+        good_rejection = {
+            "schema": "plan-rejection/v1",
+            "decision": "reject",
+            "code": "E_NOT_SUPPORTED",
+            "requiresClarification": True,
+            "reason": "Ambiguous request.",
+            "questions": ["请指定具体阻值（如 2kΩ）。"],
+        }
+        with mock.patch.object(llm, "_plan_real", side_effect=[bad_rejection, good_rejection]) as fake:
+            code, out, stderr = self._run_args(
+                "deepseek", tmp,
+                extra_args=["--allow-reject"],
+                extra_env={"EIR_DEEPSEEK_API_KEY": "k"},
+            )
+        self.assertEqual(code, 3)
+        self.assertFalse(out.exists())
+        self.assertEqual(fake.call_count, 2)
+        payload = json.loads(stderr)
+        self.assertEqual(payload["error"]["detail"]["questions"], ["请指定具体阻值（如 2kΩ）。"])
+
+    def test_allow_reject_still_accepts_valid_changeset(self):
+        tmp = Path(tempfile.mkdtemp())
+        snap = _min_snapshot()
+        valid = {
+            "schema": "changeset/v1",
+            "changesetId": "CS-T",
+            "round": 1,
+            "request": "r",
+            "baseline": {
+                "projectId": "p",
+                "raw": snap["hashes"]["raw"],
+                "semantic": snap["hashes"]["semantic"],
+                "intent": snap["hashes"]["intent"],
+                "protected": snap["hashes"]["protected"],
+            },
+            "preconditions": [],
+            "operations": [{"seq": 1, "op": "set_property", "ref": "R1", "properties": {"Value": "2kΩ"}}],
+            "protectedObjects": [],
+            "blockUpdates": [],
+            "postconditions": [],
+        }
+        with mock.patch.object(llm, "_plan_real", return_value=valid) as fake:
+            code, out, _stderr = self._run_args(
+                "deepseek", tmp,
+                extra_args=["--allow-reject"],
+                extra_env={"EIR_DEEPSEEK_API_KEY": "k"},
+            )
+        self.assertEqual(code, 0)
+        self.assertTrue(out.is_file())
+        self.assertEqual(fake.call_count, 1)
+
+    def test_no_fallback_without_key_exits_1(self):
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(llm.planner, "plan_changeset") as fake:
+            code, out, stderr = self._run_args("deepseek", tmp, extra_args=["--no-fallback"])
+        self.assertEqual(code, 1)
+        self.assertFalse(out.exists())
+        self.assertFalse(fake.called)
+        self.assertIn("no-fallback", stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
