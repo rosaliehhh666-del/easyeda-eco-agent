@@ -1,0 +1,19 @@
+version: 1
+case: synthetic-cross-page-ldo-parameter-review
+provenance: synthetic fixture; not a reproduction of P1's original project
+require_bom: true
+bom_fields: [value, manufacturerPart, supplierPart, footprint]
+
+expected_component_changes:
+  - { ref: U_PWR, field: value, from: "LDO-OLD", to: "LDO-LP" }
+  - { ref: U_PWR, field: manufacturerPart, from: "MPN-LDO-OLD", to: "MPN-LDO-LP" }
+  - { ref: U_PWR, field: supplierPart, from: "C-OLD-LDO", to: "C-NEW-LDO" }
+  - { ref: C_PWR, field: value, from: "1uF", to: "10nF" }
+  - { ref: C_PWR, field: manufacturerPart, from: "MPN-CAP-OLD", to: "MPN-CAP-10N" }
+  - { ref: C_PWR, field: supplierPart, from: "C-OLD-CAP", to: "C-NEW-CAP-10N" }
+  - { ref: U_SENSOR, field: value, from: "LDO-OLD", to: "LDO-LP" }
+  - { ref: U_SENSOR, field: manufacturerPart, from: "MPN-LDO-OLD", to: "MPN-LDO-LP" }
+  - { ref: U_SENSOR, field: supplierPart, from: "C-OLD-LDO", to: "C-NEW-LDO" }
+  - { ref: C_SENSOR, field: value, from: "1uF", to: "22nF" }
+  - { ref: C_SENSOR, field: manufacturerPart, from: "MPN-CAP-OLD", to: "MPN-CAP-22N" }
+  - { ref: C_SENSOR, field: supplierPart, from: "C-OLD-CAP", to: "C-NEW-CAP-22N" }

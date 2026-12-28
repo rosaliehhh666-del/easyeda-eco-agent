@@ -1,0 +1,12 @@
+version: 1
+case: real-ad131m04-tp1-snapshot-review
+provenance: existing saved TP1 case snapshots; local verification evidence
+require_bom: false
+expected_component_additions: [TP1]
+expected_net_additions:
+  - label: 3.3V_A
+    endpoints: [C10.2, C11.2, C19.2, C20.2, C9.2, L1.2, TP1.1, U1.1]
+expected_net_removals:
+  - label: 3.3V_A
+    endpoints: [C10.2, C11.2, C19.2, C20.2, C9.2, L1.2, U1.1]
+expected_component_changes: []

@@ -1,0 +1,10 @@
+{
+  "schema": "snapshot/v1",
+  "components": [
+    {"ref": "U_PWR", "value": "LDO-LP", "manufacturerPart": "MPN-LDO-LP", "supplierPart": "C-NEW-LDO", "footprint": "fp-sot23-5", "footprintName": "SOT-23-5"},
+    {"ref": "C_PWR", "value": "10nF", "manufacturerPart": "MPN-CAP-10N", "supplierPart": "C-NEW-CAP-10N", "footprint": "fp-0603", "footprintName": "0603"},
+    {"ref": "U_SENSOR", "value": "LDO-LP", "manufacturerPart": "MPN-LDO-LP", "supplierPart": "C-NEW-LDO", "footprint": "fp-sot23-5", "footprintName": "SOT-23-5"},
+    {"ref": "C_SENSOR", "value": "22nF", "manufacturerPart": "MPN-CAP-22N", "supplierPart": "C-NEW-CAP-22N", "footprint": "fp-0603", "footprintName": "0603"}
+  ],
+  "nets": []
+}
