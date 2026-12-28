@@ -7,6 +7,8 @@ measurements explicitly null/pending.
 from __future__ import annotations
 
 import json
+import re
+import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -15,11 +17,24 @@ ROOT = Path(__file__).resolve().parents[1]
 TMP = ROOT / ".eir_tmp"
 OUT_JSON = ROOT / "docs" / "metrics.json"
 
+_MOONSHOT_ID_RE = re.compile(r"org-[A-Za-z0-9]+|proj-[A-Za-z0-9]+|<ak-[^>]+>|ak-[A-Za-z0-9]+")
+
 
 def _load_json(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _sanitize_error_text(text: Any) -> str | None:
+    if text is None:
+        return None
+    raw = str(text)
+    if "HTTP 429" in raw and ("rate limit" in raw.lower() or "rpm" in raw.lower()):
+        m = re.search(r"limit:\s*(\d+)", raw, re.IGNORECASE)
+        limit_note = f" (limit: {m.group(1)})" if m else ""
+        return f"HTTP 429: provider RPM rate limit{limit_note}"
+    return _MOONSHOT_ID_RE.sub("[redacted]", raw)[:400]
 
 
 def _collect_llm_group(folders: dict[str, str]) -> dict[str, Any]:
@@ -39,6 +54,18 @@ def _collect_llm_group(folders: dict[str, str]) -> dict[str, Any]:
             if meta.get("planPassed") and tx.get("state") == "COMMITTED" and core_ok
             else (report.get("state") or ("PLAN_FAIL" if not meta.get("planPassed") else "PLAN_PASS"))
         )
+        rounds_out = [
+            {
+                "round": r.get("round"),
+                "durationMs": r.get("durationMs"),
+                "exitCode": r.get("exitCode"),
+                "status": r.get("status"),
+                "error": _sanitize_error_text(r.get("error")),
+                "opsCount": r.get("opsCount"),
+            }
+            for r in (meta.get("rounds") or [])
+            if isinstance(r, dict)
+        ]
         out[key] = {
             "board": meta.get("board"),
             "provider": meta.get("provider"),
@@ -57,6 +84,7 @@ def _collect_llm_group(folders: dict[str, str]) -> dict[str, Any]:
             "degraded": report.get("degraded"),
             "timings": timings,
             "planDurationMs": meta.get("totalDurationMs"),
+            "rounds": rounds_out,
             "note": (
                 "网络层连接重置 (WinError 10054)"
                 if not meta.get("planPassed")
@@ -76,10 +104,6 @@ def _collect_power_llm() -> dict[str, Any]:
 
 
 def _load_latest_clean_matrix() -> dict[str, Any]:
-    """Prefer the newest recorded matrix run made on a clean worktree.
-
-    Falls back to the historical `matrix-real` run when no clean record exists.
-    """
     candidates: list[tuple[str, dict[str, Any]]] = []
     for path in sorted(TMP.glob("matrix-*/matrix.json")):
         doc = _load_json(path)
@@ -104,6 +128,102 @@ def _load_latest_selftest() -> tuple[dict[str, Any], str]:
         return {}, ""
     _, path, doc = candidates[-1]
     return doc, path.relative_to(ROOT).as_posix()
+
+
+def _count_discovered_unit_tests() -> int:
+    loader = unittest.defaultTestLoader
+    suite = loader.discover(start_dir=str(ROOT / "tests"))
+    return int(suite.countTestCases())
+
+
+def _collect_hashes_and_proofs() -> dict[str, Any] | None:
+    verify_dir = TMP / "real-ad131m04-out-v3" / "verify"
+    hashes = _load_json(verify_dir / "hashes.json")
+    readback = _load_json(verify_dir / "readback.json")
+    netlist = _load_json(verify_dir / "netlist.diff.json")
+    if not hashes and not readback and not netlist:
+        return None
+    rb_sum = (readback or {}).get("summary") or {}
+    nl_delta = (netlist or {}).get("delta") or {}
+    return {
+        "board": "AD131M04 (candidate B)",
+        "hashes": {
+            "state": (hashes or {}).get("state"),
+            "baselineMatches": (hashes or {}).get("baselineMatches"),
+            "directoryRawMatchesSnapshot": (hashes or {}).get("directoryRawMatchesSnapshot"),
+            "before": ((hashes or {}).get("hashes") or {}).get("before"),
+            "after": ((hashes or {}).get("hashes") or {}).get("after"),
+            "changed": (hashes or {}).get("changed"),
+        } if hashes else None,
+        "readback": {
+            "state": (readback or {}).get("state"),
+            "allObserved": (readback or {}).get("allObserved"),
+            "total": rb_sum.get("total"),
+            "pass": rb_sum.get("pass"),
+            "fail": rb_sum.get("fail"),
+            "skip": rb_sum.get("skip"),
+        } if readback else None,
+        "netlist": {
+            "state": (netlist or {}).get("state"),
+            "source": (netlist or {}).get("source"),
+            "before": (netlist or {}).get("before"),
+            "after": (netlist or {}).get("after"),
+            "added": len(nl_delta.get("added") or []),
+            "removed": len(nl_delta.get("removed") or []),
+            "displayOnly": len(nl_delta.get("displayOnly") or []),
+            "pinConsistency": (netlist or {}).get("pinConsistency"),
+        } if netlist else None,
+    }
+
+
+def _collect_llm_boundary() -> dict[str, Any] | None:
+    path = TMP / "anomalies-llm-20261228" / "boundary-llm-report.json"
+    doc = _load_json(path)
+    if not doc:
+        return None
+    providers_out: list[dict[str, Any]] = []
+    for p in doc.get("providers") or []:
+        compact_cases = [
+            {
+                "id": c.get("id"),
+                "kind": c.get("kind"),
+                "category": c.get("category"),
+                "verdict": c.get("verdict"),
+                "code": c.get("code"),
+                "reason": _sanitize_error_text(c.get("reason")),
+                "questions": [str(q) for q in (c.get("questions") or [])],
+                "durationSec": c.get("durationSec"),
+            }
+            for c in (p.get("cases") or [])
+            if isinstance(c, dict)
+        ]
+        providers_out.append(
+            {
+                "label": p.get("label"),
+                "boundaryTotal": p.get("boundaryTotal"),
+                "boundarySafeTotal": p.get("boundarySafeTotal"),
+                "modelRejected": p.get("modelRejected"),
+                "engineRejected": p.get("engineRejected"),
+                "exactCodeMatches": p.get("exactCodeMatches"),
+                "unsafeChangesets": p.get("unsafeChangesets"),
+                "controlTotal": p.get("controlTotal"),
+                "controlPassed": p.get("controlPassed"),
+                "overRejected": p.get("overRejected"),
+                "wrongTarget": p.get("wrongTarget"),
+                "clarificationExpected": p.get("clarificationExpected"),
+                "clarificationAsked": p.get("clarificationAsked"),
+                "providerErrors": p.get("providerErrors"),
+                "durationSec": p.get("durationSec"),
+                "cases": compact_cases,
+            }
+        )
+    return {
+        "generatedAt": doc.get("generatedAt"),
+        "zeroWriteVerified": doc.get("zeroWriteVerified"),
+        "allPass": doc.get("allPass"),
+        "source": path.relative_to(ROOT).as_posix(),
+        "providers": providers_out,
+    }
 
 
 def main() -> int:
@@ -136,10 +256,29 @@ def main() -> int:
     rb_detail = (rollback.get("error") or {}).get("detail") or {}
     rb_restore = rb_detail.get("restore") or {}
 
+    interception_scenarios = [
+        {
+            "id": s.get("id"),
+            "name": s.get("name"),
+            "expected": s.get("expected"),
+            "mode": s.get("mode"),
+            "blocked": bool(s.get("blocked")),
+            "durationMs": s.get("durationMs"),
+            "reason": _sanitize_error_text(s.get("reason")),
+            "boardModified": bool(s.get("boardModified")),
+        }
+        for s in (interception.get("scenarios") or [])
+        if isinstance(s, dict)
+    ]
+
     metrics = {
         "schema": "eco-metrics/v1",
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
+        "unitTests": {
+            "discovered": _count_discovered_unit_tests(),
+            "historicalFrozenBaseline": 306,
+        },
         "selftest": {
             "state": selftest.get("state"),
             "summary": selftest.get("summary"),
@@ -192,8 +331,11 @@ def main() -> int:
             },
         },
         "interceptionDemo": interception.get("summary") or {"total": 0, "blocked": 0, "missed": 0},
+        "interceptionScenarios": interception_scenarios,
+        "hashesAndProofs": _collect_hashes_and_proofs(),
         "realLlm": _collect_real_llm(),
         "realLlmPower": _collect_power_llm(),
+        "llmBoundary": _collect_llm_boundary(),
         "manualBaseline": {
             "recorded": False,
             "note": "未录入人工操作对照耗时，故不计算未经验证的效率提升百分比。",

@@ -111,7 +111,11 @@ def _cmd_snapshot(args: argparse.Namespace) -> int:
 def _cmd_scaffold(args: argparse.Namespace) -> int:
     snap = _load_snapshot_file(args.snapshot)
     try:
-        result = scaffold_mod.write_scaffold(snap, args.out)
+        result = scaffold_mod.write_scaffold(
+            snap,
+            args.out,
+            include_review_draft=bool(getattr(args, "review_draft", False)),
+        )
     except (FileExistsError, ValueError, OSError) as exc:
         raise EirError(E_INVALID_INPUT, str(exc), exit_code=EXIT_INVALID_INPUT) from exc
     print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -710,6 +714,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     scaffold_p.add_argument("--snapshot", required=True, help="snapshot JSON from 'eir snapshot'")
     scaffold_p.add_argument("--out", required=True, help="new output directory (must not already exist)")
+    scaffold_p.add_argument(
+        "--review-draft",
+        action="store_true",
+        help="also emit review_consistency_draft.yaml for cases/change-review",
+    )
     scaffold_p.set_defaults(func=_cmd_scaffold)
 
     plan = sub.add_parser("plan", help="produce a changeset/v1 from a snapshot and request (docs/03 §3)")

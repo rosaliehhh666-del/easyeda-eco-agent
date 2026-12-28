@@ -1,4 +1,4 @@
-"""Generate review-required intent and regression drafts from a snapshot."""
+"""Generate review-required intent, regression, and optional change-review drafts from a snapshot."""
 from __future__ import annotations
 
 import re
@@ -6,6 +6,17 @@ import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
+
+_GROUND_NET_RE = re.compile(r"^(?:[ADP]?GND\w*|VSS\w*|0V|COM)$", re.IGNORECASE)
+_SUPPLY_NET_RE = re.compile(
+    r"^(?:\+?\d+(?:[._V]\d+)?V\w*|V(?:CC|DD|BUS|BAT|IN|OUT|REF|SYS)\w*|AVDD\w*|DVDD\w*|PVDD\w*)$",
+    re.IGNORECASE,
+)
+_HIGH_PRIORITY_REF_RE = re.compile(
+    r"^(?:J|U|IC|X|Y|SMA|USB|CON|CN|SW|BT|ANT|MOD)\d+",
+    re.IGNORECASE,
+)
+_SIBLING_FIELDS = ["value", "manufacturerPart", "supplierPart", "footprint"]
 
 
 def _safe_id(value: str) -> str:
@@ -23,7 +34,42 @@ def _unique_id(base: str, used: set[str]) -> str:
     return candidate
 
 
-def build_documents(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _classify_net_role(label: str) -> str:
+    text = (label or "").strip()
+    if not text:
+        return "review_required"
+    if _GROUND_NET_RE.match(text):
+        return "ground"
+    if _SUPPLY_NET_RE.match(text):
+        return "supply"
+    return "review_required"
+
+
+def _detect_sibling_groups(component_by_ref: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    by_mpn: dict[str, list[str]] = {}
+    for ref, component in component_by_ref.items():
+        mpn = component.get("manufacturerPart")
+        if isinstance(mpn, str) and mpn.strip():
+            by_mpn.setdefault(mpn.strip(), []).append(ref)
+    groups: list[dict[str, Any]] = []
+    for mpn in sorted(by_mpn):
+        refs = sorted(by_mpn[mpn])
+        if len(refs) >= 2:
+            groups.append(
+                {
+                    "manufacturerPart": mpn,
+                    "refs": refs,
+                    "fields": list(_SIBLING_FIELDS),
+                }
+            )
+    return groups
+
+
+def build_documents(
+    snapshot: dict[str, Any],
+    *,
+    include_review_draft: bool = False,
+) -> dict[str, dict[str, Any]]:
     """Build deterministic review drafts; assertions only reflect observed topology."""
     if snapshot.get("schema") != "snapshot/v1":
         raise ValueError("snapshot schema must be 'snapshot/v1'")
@@ -57,6 +103,10 @@ def build_documents(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
             if isinstance(label, str) and label.strip()
         }
     )
+    supply_nets = [label for label in labels if _classify_net_role(label) == "supply"]
+    ground_nets = [label for label in labels if _classify_net_role(label) == "ground"]
+    sibling_groups = _detect_sibling_groups(component_by_ref)
+
     pins_by_ref: dict[str, list[dict[str, Any]]] = {ref: [] for ref in refs}
     for index, pin in enumerate(pins):
         if not isinstance(pin, dict):
@@ -70,6 +120,8 @@ def build_documents(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     used_block_ids: set[str] = set()
     protected_objects: list[dict[str, str]] = []
+    high_priority_refs: list[str] = []
+    standard_refs: list[str] = []
     connected_pin_count = 0
     for ref in sorted(refs):
         component = component_by_ref[ref]
@@ -84,7 +136,7 @@ def build_documents(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
             {
                 "id": _unique_id(f"NET_{_safe_id(label)}", used_port_ids),
                 "net": label,
-                "role": "review_required",
+                "role": _classify_net_role(label),
             }
             for label in component_labels
         ]
@@ -114,6 +166,10 @@ def build_documents(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
         )
         if isinstance(component.get("footprint"), str) and component["footprint"].strip():
             protected_objects.append({"kind": "footprint", "ref": ref})
+            if _HIGH_PRIORITY_REF_RE.match(ref):
+                high_priority_refs.append(ref)
+            else:
+                standard_refs.append(ref)
 
     suite_tests: list[dict[str, Any]] = [
         {
@@ -131,7 +187,7 @@ def build_documents(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
             }
         )
 
-    return {
+    docs: dict[str, dict[str, Any]] = {
         "blocks.yaml": {
             "version": 1,
             "blocks": blocks,
@@ -149,24 +205,64 @@ def build_documents(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
                 "this file is not automatically enforced."
             ),
             "protectedObjects": protected_objects,
+            "priorityTiers": {
+                "highPriority": high_priority_refs,
+                "standard": standard_refs,
+            },
+            "powerRails": {
+                "supply": supply_nets,
+                "ground": ground_nets,
+            },
+            "siblingGroups": sibling_groups,
         },
         "_summary": {
             "components": len(refs),
             "labeledNets": len(labels),
             "connectedPinAssertions": connected_pin_count,
             "footprintsSuggestedForProtection": len(protected_objects),
+            "supplyNets": len(supply_nets),
+            "groundNets": len(ground_nets),
+            "siblingGroups": len(sibling_groups),
+            "highPriorityFootprints": len(high_priority_refs),
         },
     }
 
+    if include_review_draft:
+        used_rule_ids: set[str] = set()
+        docs["review_consistency_draft.yaml"] = {
+            "version": 1,
+            "case": "generated-review-draft",
+            "provenance": "generated by eir scaffold --review-draft; review before use",
+            "bom_fields": ["value", "manufacturerPart", "supplierPart"],
+            "expected_component_changes": [],
+            "consistency_rules": [
+                {
+                    "id": _unique_id(f"SIBLING_{_safe_id(g['manufacturerPart'])}", used_rule_ids),
+                    "type": "same_field_across_refs",
+                    "desc": f"Same manufacturerPart ({g['manufacturerPart']}) instances stay aligned",
+                    "refs": g["refs"],
+                    "fields": g["fields"],
+                }
+                for g in sibling_groups
+            ],
+        }
 
-def write_scaffold(snapshot: dict[str, Any], out_dir: str | Path) -> dict[str, Any]:
+    return docs
+
+
+def write_scaffold(
+    snapshot: dict[str, Any],
+    out_dir: str | Path,
+    *,
+    include_review_draft: bool = False,
+) -> dict[str, Any]:
     """Write all generated files atomically to a new output directory."""
     import yaml
 
     target = Path(out_dir).expanduser()
     if target.exists():
         raise FileExistsError(f"output directory already exists: {target}")
-    documents = build_documents(snapshot)
+    documents = build_documents(snapshot, include_review_draft=include_review_draft)
     summary = documents.pop("_summary")
     target.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=f".{target.name}.tmp-", dir=target.parent))
@@ -174,7 +270,7 @@ def write_scaffold(snapshot: dict[str, Any], out_dir: str | Path) -> dict[str, A
         for name, document in documents.items():
             header = (
                 "# Generated draft from a snapshot. Review electrical intent before using.\n"
-                if name == "blocks.yaml"
+                if name in ("blocks.yaml", "review_consistency_draft.yaml")
                 else ""
             )
             content = yaml.safe_dump(

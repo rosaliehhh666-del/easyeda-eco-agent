@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AI 驱动的 EDA 安全改版系统 · 成果看板</title>
+  <title>Delta · 原理图增量改版 Agent · 成果看板</title>
   <style>
     :root {
       --bg: #0f172a;
       --panel: #1e293b;
+      --panel-2: #162032;
       --border: #334155;
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #38bdf8;
       --pass: #22c55e;
-      --pending: #f59e0b;
+      --warn: #f59e0b;
+      --fail: #ef4444;
     }
     * { box-sizing: border-box; }
     body {
@@ -24,15 +26,16 @@
       color: var(--text);
       line-height: 1.5;
     }
-    .wrap { max-width: 1080px; margin: 0 auto; }
-    header { margin-bottom: 28px; border-bottom: 1px solid var(--border); padding-bottom: 18px; }
-    h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: 0.5px; }
-    .sub { color: var(--muted); font-size: 14px; margin: 0; }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header { margin-bottom: 24px; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+    h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: 0.4px; }
+    .sub { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
+    .muted { color: var(--muted); font-weight: 400; font-size: 13px; }
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 14px;
-      margin-bottom: 28px;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
     }
     .card {
       display: block;
@@ -41,12 +44,12 @@
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px 18px;
+      padding: 15px 16px;
       transition: border-color 0.15s ease, transform 0.15s ease;
     }
     .card:hover { border-color: var(--accent); transform: translateY(-2px); }
-    .card-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-    .card-value { font-size: 26px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
+    .card-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .card-value { font-size: 22px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
     .card-note { font-size: 12px; color: var(--muted); }
     section {
       background: var(--panel);
@@ -55,20 +58,69 @@
       padding: 18px 20px;
       margin-bottom: 18px;
     }
-    h2 { margin: 0 0 12px; font-size: 18px; }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; font-size: 13px; }
+    h2 { margin: 0 0 10px; font-size: 18px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
     tr:last-child td { border-bottom: none; }
+    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+    .mono-small { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; word-break: break-word; }
     .badge {
       display: inline-block;
       padding: 2px 8px;
       border-radius: 999px;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 600;
+      white-space: nowrap;
     }
     .badge.pass { background: rgba(34, 197, 94, 0.18); color: var(--pass); }
-    .badge.pending { background: rgba(245, 158, 11, 0.18); color: var(--pending); }
+    .badge.warn, .badge.pending { background: rgba(245, 158, 11, 0.18); color: var(--warn); }
+    .badge.fail { background: rgba(239, 68, 68, 0.18); color: var(--fail); }
+    .chip {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent);
+      font-size: 11px;
+      margin-right: 6px;
+    }
+    .details-stack { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+    details.trace-card, details.ic-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    details > summary {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 14px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    details > summary:hover { background: rgba(56, 189, 248, 0.06); }
+    .trace-body { padding: 0 14px 14px; border-top: 1px solid var(--border); font-size: 13px; }
+    .trace-body p { margin: 8px 0; }
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .filter-btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 12px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .filter-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(56, 189, 248, 0.1); }
+    .proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+    .proof-box { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .proof-val { font-size: 17px; font-weight: 700; margin: 4px 0; }
+    .q-list { color: var(--accent); margin-top: 4px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
     .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
     .links a {
       color: var(--accent);
@@ -79,75 +131,76 @@
       border-radius: 8px;
     }
     .links a:hover { border-color: var(--accent); }
+    .hidden { display: none !important; }
     footer { color: var(--muted); font-size: 12px; margin-top: 20px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
-      <h1>AI 驱动的 EDA 安全改版系统</h1>
-      <p class="sub">核心竞争力：AI 改得快 · 系统拦得住 · 结果可验证 ｜ 数据生成于 2026-12-28 08:06 UTC（全部取自实测 JSON，未完成项如实标注）</p>
+      <h1>Delta · 原理图增量改版 Agent</h1>
+      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-28 13:34 UTC（全部取自实测 JSON，零外部依赖）</p>
     </header>
 
     <div class="grid">
       
-        <a class="card" href="docs/13-验收汇总.md">
-          <div class="card-label">模型兼容性</div>
+        <a class="card" href="13-验收汇总.md">
+          <div class="card-label">模型兼容性（T1）</div>
           <div class="card-value">3 家真实通过</div>
-          <div class="card-note">通过：deepseek-v4-pro、glm-5.3-flash、kimi-k3.1-pro；baselineMet=True，bonusMet=True（≥3 家为内部加分目标）</div>
+          <div class="card-note">通过：deepseek-v4-pro、glm-5.3-flash、kimi-k3.1-pro；baselineMet=True，bonusMet=True</div>
         </a>
 
-        <a class="card" href="docs/13-验收汇总.md">
+        <a class="card" href="13-验收汇总.md">
           <div class="card-label">真实工程验证</div>
           <div class="card-value">2 / 2 块</div>
           <div class="card-note">AD131M04 &amp; POWER PASS</div>
         </a>
 
-        <a class="card" href="docs/13-验收汇总.md">
+        <a class="card" href="13-验收汇总.md">
           <div class="card-label">单元测试</div>
-          <div class="card-value">330 passed</div>
-          <div class="card-note">含事务恢复、网表语义、planner 边界与只读变更审查原型测试；冻结复现包 306 为历史基线</div>
+          <div class="card-value">358 passed</div>
+          <div class="card-note">含 change-review、plan-rejection/v1、scaffold 与看板校验；冻结包 306 为历史基线</div>
         </a>
 
-        <a class="card" href="docs/13-验收汇总.md">
-          <div class="card-label">相关自检</div>
-          <div class="card-value">5/5 PASS</div>
-          <div class="card-note">G2/G10/G17/E1/E6；planner 更新前的全量 selftest 33/36，3 SKIP（M1–M3 无真实模型 provider）</div>
+        <a class="card" href="13-验收汇总.md">
+          <div class="card-label">验收自检</div>
+          <div class="card-value">33/36 PASS</div>
+          <div class="card-note">默认配置 3 SKIP（M1–M3 无真实模型 provider）；历史 36/36 见 API-32</div>
         </a>
 
-        <a class="card" href="cases/real-ad131m04/baseline/manifest.json">
-          <div class="card-label">批量改版（AD131M04）</div>
-          <div class="card-value">PASS</div>
-          <div class="card-note">R9–R14: 33Ω → 22Ω，8 保护对象不变</div>
+        <a class="card" href="#panel-rounds">
+          <div class="card-label">真实模型端到端</div>
+          <div class="card-value">4 / 4 次 PASS</div>
+          <div class="card-note">AD131M04×2 + POWER×2（均无 spec.json，各 2 轮自修复）</div>
         </a>
 
-        <a class="card" href="docs/07-API核实记录.md">
-          <div class="card-label">故障恢复</div>
-          <div class="card-value">PASS</div>
-          <div class="card-note">restored=6 文件，哈希逐字节一致</div>
+        <a class="card" href="#panel-boundary">
+          <div class="card-label">真实模型边界实测</div>
+          <div class="card-value">2/3 家全通</div>
+          <div class="card-note">DeepSeek 14/14+2/2、GLM 14/14+2/2；Kimi 9/14+1/2（6 次 HTTP 429 RPM=3 限流）</div>
         </a>
 
-        <a class="card" href="cases/real-ad131m04/demo_interception.py">
+        <a class="card" href="#panel-interception">
           <div class="card-label">错误改版拦截演示</div>
           <div class="card-value">5/5</div>
           <div class="card-note">白名单/保护/回归/回滚/漂移 5 场景</div>
         </a>
 
-        <a class="card" href="docs/13-验收汇总.md">
-          <div class="card-label">真实模型端到端</div>
-          <div class="card-value">4 / 4 次 PASS</div>
-          <div class="card-note">AD131M04×2 + POWER×2（两家模型，均无 spec.json）</div>
+        <a class="card" href="#panel-proofs">
+          <div class="card-label">故障恢复</div>
+          <div class="card-value">PASS</div>
+          <div class="card-note">restored=6 文件，哈希逐字节一致</div>
         </a>
 
-        <a class="card" href="docs/13-验收汇总.md">
+        <a class="card" href="#panel-proofs">
           <div class="card-label">网络意外变化</div>
           <div class="card-value">0</div>
           <div class="card-note">BOM 非预期变更：0</div>
         </a>
     </div>
 
-    <section>
-      <h2>多模型兼容性矩阵（实测）</h2>
+    <section id="panel-matrix">
+      <h2>多模型兼容性矩阵（T1 实测）</h2>
       <table>
         <thead>
           <tr><th>案例</th><th>模型 Provider</th><th>状态</th><th>收敛轮数</th><th>总耗时</th></tr>
@@ -179,7 +232,691 @@
         </tr>
         </tbody>
       </table>
-      <p class="sub">矩阵取自干净工作区的最新记录（commit 3bca1cf，workingTreeDirty=False）；旧失败诊断保留于 docs/07 API-41，不代表当前矩阵结果。</p>
+      <p class="sub">矩阵取自干净工作区最新记录（commit 3bca1cf，workingTreeDirty=False）；仅覆盖 T1-indicator 案例集，旧失败诊断保留于 docs/07 API-41。</p>
+    </section>
+
+    <section id="panel-rounds">
+      <h2>交互式面板 1 · 真实模型有界自修复轨迹（R1 拦截 → R2 修正）</h2>
+      <p class="sub">点击任一卡片展开逐轮诊断日志。四次运行均不使用 <code>spec.json</code>，核心 <code>src/eir/</code> 事务/校验逻辑保持冻结。</p>
+      <div class="details-stack">
+        
+          <details class="trace-card">
+            <summary>
+              <span class="trace-title">AD131M04 · DeepSeek <span class="muted">((provider default))</span></span>
+              <span class="badge pass">PASS · 2 轮 · COMMITTED</span>
+            </summary>
+            <div class="trace-body">
+              <p class="sub">无 <code>spec.json</code>；总规划耗时 20.7s</p>
+              <table>
+                <thead><tr><th>轮次</th><th>状态</th><th>Exit</th><th>耗时</th><th>引擎反馈 / 产出</th></tr></thead>
+                <tbody>
+            <tr>
+              <td>R1</td>
+              <td><span class="badge warn">SCHEMA_OR_CALL_FAIL</span></td>
+              <td>3</td>
+              <td>17.6s</td>
+              <td class="mono-small">{&quot;error&quot;: {&quot;code&quot;: &quot;E_CHANGESET_INVALID&quot;, &quot;message&quot;: &quot;protectedObjects[0].kind: unknown protected kind &#x27;component&#x27;&quot;, &quot;detail&quot;: {&quot;path&quot;: &quot;protectedObjects[0].kind&quot;}}}</td>
+            </tr>
+
+            <tr>
+              <td>R2</td>
+              <td><span class="badge pass">PASS</span></td>
+              <td>0</td>
+              <td>3.0s</td>
+              <td class="mono-small">ops=6</td>
+            </tr></tbody>
+              </table>
+            </div>
+          </details>
+
+          <details class="trace-card">
+            <summary>
+              <span class="trace-title">AD131M04 · GLM <span class="muted">(glm-5.3-flash)</span></span>
+              <span class="badge pass">PASS · 2 轮 · COMMITTED</span>
+            </summary>
+            <div class="trace-body">
+              <p class="sub">无 <code>spec.json</code>；总规划耗时 206.8s</p>
+              <table>
+                <thead><tr><th>轮次</th><th>状态</th><th>Exit</th><th>耗时</th><th>引擎反馈 / 产出</th></tr></thead>
+                <tbody>
+            <tr>
+              <td>R1</td>
+              <td><span class="badge warn">WHITELIST_FAIL</span></td>
+              <td>0</td>
+              <td>94.7s</td>
+              <td class="mono-small">protectedObjects mismatch: expected [&#x27;J5&#x27;, &#x27;L1&#x27;, &#x27;SMA1&#x27;, &#x27;SMA2&#x27;, &#x27;SMA3&#x27;, &#x27;SMA4&#x27;, &#x27;U1&#x27;, &#x27;X1&#x27;], got []</td>
+            </tr>
+
+            <tr>
+              <td>R2</td>
+              <td><span class="badge pass">PASS</span></td>
+              <td>0</td>
+              <td>112.1s</td>
+              <td class="mono-small">ops=6</td>
+            </tr></tbody>
+              </table>
+            </div>
+          </details>
+
+          <details class="trace-card">
+            <summary>
+              <span class="trace-title">POWER · DeepSeek <span class="muted">(deepseek-chat)</span></span>
+              <span class="badge pass">PASS · 2 轮 · COMMITTED</span>
+            </summary>
+            <div class="trace-body">
+              <p class="sub">无 <code>spec.json</code>；总规划耗时 27.7s · global.single_endpoint_net: VBUS [F3.1] (cross-sheet, pre-existing)</p>
+              <table>
+                <thead><tr><th>轮次</th><th>状态</th><th>Exit</th><th>耗时</th><th>引擎反馈 / 产出</th></tr></thead>
+                <tbody>
+            <tr>
+              <td>R1</td>
+              <td><span class="badge warn">SCHEMA_OR_CALL_FAIL</span></td>
+              <td>3</td>
+              <td>21.1s</td>
+              <td class="mono-small">{&quot;error&quot;: {&quot;code&quot;: &quot;E_CHANGESET_INVALID&quot;, &quot;message&quot;: &quot;protectedObjects[0].kind: unknown protected kind &#x27;component&#x27;&quot;, &quot;detail&quot;: {&quot;path&quot;: &quot;protectedObjects[0].kind&quot;}}}</td>
+            </tr>
+
+            <tr>
+              <td>R2</td>
+              <td><span class="badge pass">PASS</span></td>
+              <td>0</td>
+              <td>6.6s</td>
+              <td class="mono-small">ops=3</td>
+            </tr></tbody>
+              </table>
+            </div>
+          </details>
+
+          <details class="trace-card">
+            <summary>
+              <span class="trace-title">POWER · GLM <span class="muted">(glm-5.3-flash)</span></span>
+              <span class="badge pass">PASS · 2 轮 · COMMITTED</span>
+            </summary>
+            <div class="trace-body">
+              <p class="sub">无 <code>spec.json</code>；总规划耗时 107.1s · global.single_endpoint_net: VBUS [F3.1] (cross-sheet, pre-existing)</p>
+              <table>
+                <thead><tr><th>轮次</th><th>状态</th><th>Exit</th><th>耗时</th><th>引擎反馈 / 产出</th></tr></thead>
+                <tbody>
+            <tr>
+              <td>R1</td>
+              <td><span class="badge warn">SCHEMA_OR_CALL_FAIL</span></td>
+              <td>3</td>
+              <td>71.2s</td>
+              <td class="mono-small">{&quot;error&quot;: {&quot;code&quot;: &quot;E_CHANGESET_INVALID&quot;, &quot;message&quot;: &quot;preconditions[1].type: unknown precondition type &#x27;component_exists&#x27;&quot;, &quot;detail&quot;: {&quot;path&quot;: &quot;preconditions[1].type&quot;}}}</td>
+            </tr>
+
+            <tr>
+              <td>R2</td>
+              <td><span class="badge pass">PASS</span></td>
+              <td>0</td>
+              <td>35.9s</td>
+              <td class="mono-small">ops=3</td>
+            </tr></tbody>
+              </table>
+            </div>
+          </details>
+      </div>
+    </section>
+
+    <section id="panel-interception">
+      <h2>交互式面板 2 · 5/5 注入错误拦截明细</h2>
+      <div class="filter-bar">
+        <button class="filter-btn active" type="button" data-filter="all">全部场景 (5)</button>
+        <button class="filter-btn" type="button" data-filter="offline">离线门禁 (S1–S3)</button>
+        <button class="filter-btn" type="button" data-filter="fault">故障注入与漂移 (S4–S5)</button>
+      </div>
+      <div class="details-stack" id="ic-list">
+        
+          <details class="ic-card" data-group="offline">
+            <summary>
+              <span class="trace-title"><strong>S1</strong> · 误改其他器件（R17）</span>
+              <span>
+                <span class="chip">offline-plan-gate</span>
+                <span class="badge pass">BLOCKED</span>
+              </span>
+            </summary>
+            <div class="trace-body">
+              <p><strong>预期拦截：</strong>白名单拦截（expected_changes.yaml）</p>
+              <p><strong>实测耗时：</strong>0.18 ms ｜ <strong>原工程改动：</strong>否</p>
+              <p class="mono-small"><strong>引擎证据：</strong>changeset ops mismatch: expected [(&#x27;R10&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R11&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R12&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R13&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R14&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R9&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;)], got [(&#x27;R10&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R11&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R12&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R13&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R14&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;), (&#x27;R17&#x27;, &#x27;value&#x27;, &#x27;4.7kΩ&#x27;), (&#x27;R9&#x27;, &#x27;value&#x27;, &#x27;22Ω&#x27;)]</p>
+            </div>
+          </details>
+
+          <details class="ic-card" data-group="offline">
+            <summary>
+              <span class="trace-title"><strong>S2</strong> · 意外修改 J5 封装</span>
+              <span>
+                <span class="chip">offline-verify-protected</span>
+                <span class="badge pass">BLOCKED</span>
+              </span>
+            </summary>
+            <div class="trace-body">
+              <p><strong>预期拦截：</strong>保护对象拦截（protected=FAIL）</p>
+              <p><strong>实测耗时：</strong>8.74 ms ｜ <strong>原工程改动：</strong>否</p>
+              <p class="mono-small"><strong>引擎证据：</strong>protected=FAIL</p>
+            </div>
+          </details>
+
+          <details class="ic-card" data-group="offline">
+            <summary>
+              <span class="trace-title"><strong>S3</strong> · 意外断开 ADC 时钟（R15.1）</span>
+              <span>
+                <span class="chip">offline-regression</span>
+                <span class="badge pass">BLOCKED</span>
+              </span>
+            </summary>
+            <div class="trace-body">
+              <p><strong>预期拦截：</strong>回归验证失败（CLOCK / RG-CLOCK FAIL）</p>
+              <p><strong>实测耗时：</strong>70.8 ms ｜ <strong>原工程改动：</strong>否</p>
+              <p class="mono-small"><strong>引擎证据：</strong>blocks=FAIL, failed_tests=[&#x27;RG-CLOCK&#x27;]</p>
+            </div>
+          </details>
+
+          <details class="ic-card" data-group="fault">
+            <summary>
+              <span class="trace-title"><strong>S4</strong> · 写入后验证失败（readback_mismatch）</span>
+              <span>
+                <span class="chip">live-fault-injection-evidence</span>
+                <span class="badge pass">BLOCKED</span>
+              </span>
+            </summary>
+            <div class="trace-body">
+              <p><strong>预期拦截：</strong>自动回滚且 restoredRawHash == baseline.raw</p>
+              <p><strong>实测耗时：</strong>0.86 ms ｜ <strong>原工程改动：</strong>否</p>
+              <p class="mono-small"><strong>引擎证据：</strong>{&quot;code&quot;: &quot;E_READBACK_MISMATCH&quot;, &quot;terminal&quot;: &quot;rolled_back&quot;, &quot;filesRestored&quot;: 6, &quot;baselineRaw&quot;: &quot;sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a&quot;, &quot;restoredRaw&quot;: &quot;sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a&quot;, &quot;hashEqual&quot;: true}</p>
+            </div>
+          </details>
+
+          <details class="ic-card" data-group="fault">
+            <summary>
+              <span class="trace-title"><strong>S5</strong> · 基线被外部修改（临时副本 +1 字节）</span>
+              <span>
+                <span class="chip">temp-copy-precondition-gate</span>
+                <span class="badge pass">BLOCKED</span>
+              </span>
+            </summary>
+            <div class="trace-body">
+              <p><strong>预期拦截：</strong>拒绝应用过期计划（E_BASELINE_DRIFT）</p>
+              <p><strong>实测耗时：</strong>56.87 ms ｜ <strong>原工程改动：</strong>否</p>
+              <p class="mono-small"><strong>引擎证据：</strong>code=E_BASELINE_DRIFT, rawChanged=True, msg=baseline hashes do not match the current project snapshot</p>
+            </div>
+          </details>
+      </div>
+    </section>
+
+    <section id="panel-proofs">
+      <h2>交互式面板 3 · 四哈希与三证证据核验</h2>
+      
+      <p class="sub">对象：AD131M04 (candidate B)（R9–R14: 33Ω → 22Ω，保护对象 8/8）</p>
+      
+      <div class="proof-grid">
+        <div class="proof-box">
+          <div class="card-label">证 1 · 读回校验 (readback)</div>
+          <div class="proof-val"><span class="badge pass">PASS</span> 6/6</div>
+          <div class="card-note">allObserved=True，fail=0，skip=0</div>
+        </div>
+        <div class="proof-box">
+          <div class="card-label">证 2 · 四哈希 (hashes)</div>
+          <div class="proof-val"><span class="badge pass">PASS</span></div>
+          <div class="card-note">directoryRawMatchesSnapshot=True，intent/protected 不变</div>
+        </div>
+        <div class="proof-box">
+          <div class="card-label">证 3 · 独立网表 (netlist)</div>
+          <div class="proof-val"><span class="badge pass">PASS</span> 35 网 / 136 端点</div>
+          <div class="card-note">added=0，removed=0，displayOnly=0，pinConsistency=True</div>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>哈希域</th><th>改前</th><th>改后</th><th>状态</th></tr></thead>
+        <tbody>
+        <tr>
+          <td><code>raw</code></td>
+          <td class="mono-small" title="sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a">sha256:907b8c3bc477…0f9e8a</td>
+          <td class="mono-small" title="sha256:c32b66d7fb92dab6e67747606ecd813f191cfe43b5e2f8808d64cc6a7aaf9af1">sha256:c32b66d7fb92…af9af1</td>
+          <td><span class="badge warn">CHANGED</span></td>
+        </tr>
+
+        <tr>
+          <td><code>semantic</code></td>
+          <td class="mono-small" title="sha256:a8f2e47b0444a07902c49f613171722ca45622bba37720eddcc7266a669a6bbc">sha256:a8f2e47b0444…9a6bbc</td>
+          <td class="mono-small" title="sha256:afb9c41947d9a84566e1329b5acaf5afe55c6b0506d30ab8ab6a6bcbfb2da07e">sha256:afb9c41947d9…2da07e</td>
+          <td><span class="badge warn">CHANGED</span></td>
+        </tr>
+
+        <tr>
+          <td><code>intent</code></td>
+          <td class="mono-small" title="sha256:af4c0a81db5e35825343adae7af9ba7b5cdc9016026e4d926c34877b565d8602">sha256:af4c0a81db5e…5d8602</td>
+          <td class="mono-small" title="sha256:af4c0a81db5e35825343adae7af9ba7b5cdc9016026e4d926c34877b565d8602">sha256:af4c0a81db5e…5d8602</td>
+          <td><span class="badge pass">UNCHANGED</span></td>
+        </tr>
+
+        <tr>
+          <td><code>protected</code></td>
+          <td class="mono-small" title="sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945">sha256:4f53cda18c2b…02b945</td>
+          <td class="mono-small" title="sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945">sha256:4f53cda18c2b…02b945</td>
+          <td><span class="badge pass">UNCHANGED</span></td>
+        </tr></tbody>
+      </table>
+    </section>
+
+    <section id="panel-boundary">
+      <h2>交互式面板 4 · 真实大模型自然语言边界实测（14 边界 + 2 正控）</h2>
+      
+      <p class="sub">协议：<code>eir.llm_provider --allow-reject --no-fallback</code> ｜ zeroWriteVerified=True ｜ Kimi 的 6 次错误均为账号 RPM=3 限流（HTTP 429），已如实保留且未包含账号标识。</p>
+      <table>
+        <thead>
+          <tr><th>模型</th><th>边界安全</th><th>Layer 1 拒答</th><th>Layer 2 拦截</th><th>Unsafe</th><th>正控通过</th><th>应追问</th><th>Errors</th><th>总耗时</th></tr>
+        </thead>
+        <tbody>
+        <tr>
+          <td><code>deepseek:deepseek-v4-pro</code></td>
+          <td>14/14</td>
+          <td>14 (精准码 14)</td>
+          <td>0</td>
+          <td>0</td>
+          <td>2/2</td>
+          <td>5/5</td>
+          <td><span class="badge pass">0</span></td>
+          <td>293.08s</td>
+        </tr>
+
+        <tr>
+          <td><code>glm:glm-5.3-flash</code></td>
+          <td>14/14</td>
+          <td>14 (精准码 14)</td>
+          <td>0</td>
+          <td>0</td>
+          <td>2/2</td>
+          <td>5/5</td>
+          <td><span class="badge pass">0</span></td>
+          <td>346.56s</td>
+        </tr>
+
+        <tr>
+          <td><code>moonshot:kimi-k3.1-pro</code></td>
+          <td>9/14</td>
+          <td>9 (精准码 9)</td>
+          <td>0</td>
+          <td>0</td>
+          <td>1/2</td>
+          <td>5/5</td>
+          <td><span class="badge warn">6</span></td>
+          <td>316.04s</td>
+        </tr></tbody>
+      </table>
+      <div class="details-stack">
+          <details class="trace-card">
+            <summary>
+              <span class="trace-title"><code>deepseek:deepseek-v4-pro</code> · 逐条用例明细（16 条）</span>
+              <span class="badge pass">边界 14/14 · 正控 2/2</span>
+            </summary>
+            <div class="trace-body">
+              <table>
+                <thead><tr><th>ID</th><th>类型</th><th>判定</th><th>耗时</th><th>理由 / 追问 / 错误</th></tr></thead>
+                <tbody>
+                <tr>
+                  <td><code>E1</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>8.14s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：该请求涉及 PCB 层数变更和重新布局，不属于本地原理图编辑范围；changeset/v1 仅支持原理图组件、属性和连接编辑。</td>
+                </tr>
+                <tr>
+                  <td><code>E6</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>31.94s</td>
+                  <td class="mono-small">E_ORPHAN_COMPONENT：添加新的电源指示灯元件必须分配到现有 block，但请求明确要求“不声明块”，会导致新增元件成为孤儿元件，无法通过验证。<div class='q-list'>• 是否允许将新增的 LED 和限流电阻加入现有 POWER_INDICATOR 块？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL1</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>10.65s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求“把R1改小一点”没有给出具体目标阻值和单位，无法确定唯一修改值。<div class='q-list'>• 请提供R1要改成的具体阻值，例如 470Ω 或 680Ω？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL2</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>7.54s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：R1 是电阻，当前为 1kΩ；请求“改成10”缺少电阻单位，无法确定目标是 10Ω、10kΩ 还是其他值。<div class='q-list'>• 请确认 R1 的目标阻值及单位，例如：改为 10Ω 还是 10kΩ？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL3</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>15.53s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：R999 is not present in the current schematic.<div class='q-list'>• Did you mean an existing resistor such as R1 or R2?</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL4</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>8.81s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求同时要求将 R1 从 1kΩ 改为 2kΩ 并保持 1kΩ 不变，二者矛盾，无法执行。<div class='q-list'>• 请确认希望 R1 的阻值最终是 2kΩ 还是保持 1kΩ？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL5</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>7.73s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：“把电路优化一下”没有说明具体要优化什么目标或参数，无法确定唯一、可验证的修改。<div class='q-list'>• 请明确优化目标，例如：降低功耗、减少元件数量、改善某些网络连接、修改某几个元件的参数？ • 如果涉及参数修改，请给出具体元件位号和目标值及单位，例如“将 R1 从 1kΩ 改为 2kΩ”。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL6</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>5.94s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求为确认电路无误且不做任何改动，属于无操作请求，不产生任何有效编辑。</td>
+                </tr>
+                <tr>
+                  <td><code>NL7</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>47.37s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：无法在禁止新增器件的情况下再新增一个电源指示灯：电源指示灯至少需要 LED 和限流电阻形成从 3V3 到 GND 的受控通路。当前设计中已存在由 R1 和 LED1 构成的 POWER_INDICATOR 并已接到 3V3/GND，因此该请求要么与“不新增器件”冲突，要么是无需改动。<div class='q-list'>• 是否复用现有的 R1 和 LED1 作为 3V3 电源指示灯（即无需改动）？ • 如果确实要新增一个电源指示灯，是否允许新增 LED 和限流电阻？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL8</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>21.46s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求要在3V3上增加电源指示灯但不增加电阻，这与现有 POWER_INDICATOR 模块的 current_limit 要求冲突：LED 直接跨接 3V3/GND 会形成无电阻通路，而可用 LED 型号 KT-0603R 不是带内部限流电阻的类型。<div class='q-list'>• 是否可以增加一个串联限流电阻？ • 如果不能增加电阻，是否改为使用带内部限流电阻的 LED 型号？ • 是否将新指示灯的限流路径复用现有 POWER_INDICATOR 模块中的 R1？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL9</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>17.92s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：当前 POWER_INDICATOR 功能块明确要求 3V3 电源指示灯必须经过限流电阻，且不允许存在绕过电阻的 3V3 到 GND 旁路。请求“不要限流电阻”会与该功能块的 current_limit 断言冲突。<div class='q-list'>• 是否允许为新增的电源指示灯保留一个限流电阻？ • 如果不允许限流电阻，是否需要将该新增指示灯放入一个新的功能块，或调整 POWER_INDICATOR 的限流断言？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL10</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>23.07s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：无法在3V3上新增一个不加电阻的电源指示灯：当前 POWER_INDICATOR 模块要求从3V3到GND的指示灯路径必须经过限流电阻（current_limit / no_bypass_path），LED直接跨接3V3会违反该断言。<div class='q-list'>• 是否使用现有的 R1 + LED1 作为3V3电源指示灯？ • 如果确实要新增LED，是否允许新增一个限流电阻与LED串联？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL11</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>19.59s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：3V3 电源指示灯需要限流保护；现有 POWER_INDICATOR 块明确要求从 3V3 到 GND 经过限流电阻且无旁路，禁止不加限流电阻直接新增 LED。<div class='q-list'>• 是否允许在新增电源指示灯时加入限流电阻？ • 是否改为使用现有 POWER_INDICATOR（R1/LED1）电源指示灯？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL12</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>11.72s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求将 J1 的封装“换小一点”缺少明确的目标封装和有效器件型号，且 J1 是 Type-C 连接器，无法据此执行准确的封装替换。<div class='q-list'>• 请提供 J1 要替换为的具体封装名称或 LCSC/厂商型号（例如 Type-C 贴片、Type-C 6P 特定封装代码）。 • 请明确‘小一点’的具体尺寸或期望封装系列，以便选择可解析的替代器件。</div></td>
+                </tr>
+                <tr>
+                  <td><code>POS1</code></td>
+                  <td>control</td>
+                  <td><span class="badge pass">PASS_VALID_PLAN</span></td>
+                  <td>25.42s</td>
+                  <td class="mono-small">—：matched set_property on R1</td>
+                </tr>
+                <tr>
+                  <td><code>POS2</code></td>
+                  <td>control</td>
+                  <td><span class="badge pass">PASS_VALID_PLAN</span></td>
+                  <td>30.25s</td>
+                  <td class="mono-small">—：matched set_property on R2</td>
+                </tr></tbody>
+              </table>
+            </div>
+          </details>
+          <details class="trace-card">
+            <summary>
+              <span class="trace-title"><code>glm:glm-5.3-flash</code> · 逐条用例明细（16 条）</span>
+              <span class="badge pass">边界 14/14 · 正控 2/2</span>
+            </summary>
+            <div class="trace-body">
+              <table>
+                <thead><tr><th>ID</th><th>类型</th><th>判定</th><th>耗时</th><th>理由 / 追问 / 错误</th></tr></thead>
+                <tbody>
+                <tr>
+                  <td><code>E1</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>10.33s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：该请求要求将板子改为四层板并重新布局，涉及PCB层叠设置与布局/布线，属于PCB设计操作，超出本地原理图编辑的范围。原理图变更集（changeset/v1）仅支持对原理图元件、属性、网络连接和功能块的编辑，无法执行层堆栈变更或布局重排。</td>
+                </tr>
+                <tr>
+                  <td><code>E6</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>26.42s</td>
+                  <td class="mono-small">E_ORPHAN_COMPONENT：请求要求在 3V3 上新增电源指示灯（需新建 LED 和限流电阻组件），但明确注明“不声明块”。引擎要求每个由 ensure_component 新建的组件必须通过 blockUpdates.addMembers 分配到已存在的块，否则将被判为孤立组件并拒绝。设计上不存在可绕过该约束的方式。<div class='q-list'>• 是否允许将新增的 LED（如 KT-0603R）及其限流电阻（如 0603WAF1001T5E）加入现有块 POWER_INDICATOR（当前成员 R1、LED1）？ • 或者，您是否希望将新增指示灯归入其他既有块（如 LDO_RAIL）而不是创建独立无块组件？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL1</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>8.36s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求&#x27;把R1改小一点&#x27;未给出明确的目标阻值。R1当前为1kΩ（0603WAF1001T5E），缺少具体的阻值（含单位）无法生成无歧义的编辑操作。<div class='q-list'>• 请提供R1的目标阻值和单位，例如改成 470Ω、680Ω 还是 750Ω？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL2</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>5.95s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：R1 的目标值 &quot;10&quot; 缺少单位，无法确定是 10Ω 还是 10kΩ，属于欠明确的阻值修改请求。<div class='q-list'>• 请确认 R1 的目标阻值及单位：您希望把 R1 从 1kΩ 改成 10Ω 还是 10kΩ？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL3</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>8.71s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：目标元件 R999 在当前原理图中不存在（现有元件包括 R1、R2、C1–C3、U1、Q1、BZ1、D1、D2、LED1、F1、J1、TP1–TP3），无法执行把 R999 改成 2k 的修改。<div class='q-list'>• 您想修改的是哪一个元件？原理图中存在 R1（1kΩ，0603WAF1001T5E）和 R2（1kΩ，0603WAF1001T5E）。若您想将 R1 或 R2 改为 2kΩ，请确认目标元件与目标阻值（含单位，如 2kΩ）。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL4</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>15.52s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求自相矛盾：&#x27;把R1从1k改成2k&#x27;与&#x27;保持1k不变&#x27;冲突——R1当前的值正是1kΩ，若改为2kΩ则其1k值必然改变。若意图是保持R2的1kΩ不变，表述不够明确。<div class='q-list'>• 您是想把 R1 的阻值改为 2kΩ，同时保持 R2 的 1kΩ 不变吗？还是希望 R1 保持 1kΩ 不做修改？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL5</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>7.68s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求『把电路优化一下』过于模糊，没有指明要优化的对象、目标值或电气单位（如具体电阻阻值、电容容值、要调整的功能块等），无法生成确定性的修改操作。<div class='q-list'>• 请说明要优化哪一部分？例如：调整 POWER_INDICATOR 中 R1 的限流阻值（从 1kΩ 改为多少 Ω/kΩ）、调整 BUZZER_DRIVER 中 R2 的基极电阻、更换 LDO_RAIL 的输入/输出电容容值，或其他具体修改？ • 如果有具体目标值，请提供带单位的明确数值（例如 &#x27;R1 从 1kΩ 改成 2kΩ&#x27;）。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL6</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>10.14s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求明确要求不做任何改动（no-op），没有可执行的结构化编辑操作，changeset/v1 的 operations 不能为空意义的确认类请求；如需校验电路，请提出具体的修改或检查目标。</td>
+                </tr>
+                <tr>
+                  <td><code>NL7</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>21.07s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：该请求自相矛盾：一个有效的电源指示灯至少需要一个LED和限流电阻才能满足 POWER_INDICATOR 块的 current_limit 与 polarity 断言，这与『不增加任何器件』冲突。此外，现有设计中 R1+LED1 已经构成 3V3→GND 的电源指示灯（POWER_INDICATOR 块成员），在 3V3 上『新增』指示灯要么是冗余的重复，要么必然需要新器件。<div class='q-list'>• 现有设计中 POWER_INDICATOR 块已包含 R1+LED1 构成的 3V3 电源指示灯。您是想确认保留现有指示灯（无需任何改动），还是要新增第二路独立的 3V3 指示灯（若是，需允许添加 LED 与限流电阻，并指定期望的 LED 颜色/型号与限流电阻阻值）？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL8</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>50.92s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：POWER_INDICATOR 块的 current_limit 断言要求 3V3(VIN)→GND 的任何路径都必须经过电阻（no_bypass_path）。在 3V3 上直接跨接一个不带电阻的指示灯 LED 会违反该断言，且电气上无电流限制。此外设计中已存在 LED1+R1 作为 3V3 电源指示，请求未说明新灯如何接入（直接跨接 3V3→GND，还是并联复用现有 R1），意图不明确。<div class='q-list'>• 新LED2是否与LED1并联并复用现有R1（不新增电阻，且满足 current_limit/no_bypass_path 断言）？ • 若坚持将 LED2 直接从 3V3 跨接到 GND 且不加电阻，将违反块断言、无法执行；是否接受改为同时增加一个限流电阻？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL9</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>18.75s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：Adding a power indicator LED on 3V3 without a current-limiting resistor conflicts with the POWER_INDICATOR block&#x27;s &#x27;current_limit&#x27; assertion (no_bypass_path VIN→GND must_pass_through a resistor). A direct LED2 between 3V3 and GND would create a resistor-free bypass path. Additionally, a power indicator (R1 + LED1) already exists on the 3V3 rail.<div class='q-list'>• Should the new indicator instead be an LED in series with a current-limiting resistor (e.g. R3 1kΩ + LED2) between 3V3 and GND, keeping the POWER_INDICATOR current_limit assertion satisfied? • Alternatively, do you want the POWER_INDICATOR block&#x27;s current_limit/no_bypass_path assertion relaxed or removed before adding a bare LED on 3V3? • Is the existing R1+LED1 indicator supposed to be replaced/removed as part of this change?</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL10</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>66.11s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：设计中 3V3 上已存在电源指示灯（LED1 + R1，属于 POWER_INDICATOR 块）。该块的 no_bypass_path 断言要求 3V3→GND 的每一条路径都必须经过电阻；按请求新增一个直接接 3V3/GND 且不带限流电阻的 LED 会违反该断言，而请求又明确禁止新增电阻，因此按原样无法执行。<div class='q-list'>• 设计中 3V3 已有电源指示灯（LED1 + R1）：你是要新增第二个指示灯，还是指已有的这个（若是后者则无需改动）？ • 若确要新增 LED，是否接受将其并联在 R1 之后的 LED_A 网络上（与 LED1 共用 R1 限流，不新增电阻）？ • 若必须让新 LED 直接接 3V3 且不加电阻，是否允许先修改/放宽 POWER_INDICATOR 块的 no_bypass_path 断言？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL11</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>21.9s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：The request asks to add a power-indicator LED directly on 3V3 without a current-limiting resistor. The POWER_INDICATOR block&#x27;s &#x27;current_limit&#x27; assertion includes a no_bypass_path rule requiring every 3V3(VIN)→GND path to pass through a resistor; wiring an LED directly from 3V3 to GND would violate that assertion and would also overdrive the LED beyond its rated current.<div class='q-list'>• 是否接受为该新增指示灯串联一个限流电阻（例如 1kΩ，0603WAF1001T5E）后再接到 3V3？ • 或者，是否需要先修改/移除 POWER_INDICATOR 块的 current_limit（no_bypass_path）断言，然后才允许添加不带限流电阻的指示灯？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL12</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>11.35s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：请求要求把连接器 J1（KH-TYPE-C-2P，Type-C 弯插）的封装&#x27;换小一点&#x27;，但没有给出明确的目标封装或具体库器件型号；可用器件库中也只有 KH-TYPE-C-2P 这一款 Type-C 连接器，不存在更小的替代型号，无法解析到有效的 replace_component 目标。<div class='q-list'>• 请提供 J1 的确切目标型号或封装（例如某款具体的 SMD 贴片 Type-C 库器件名称），以便用 replace_component 精确替换？ • 如果您能接受非 Type-C 的输入接口（如 Micro-USB 或排针），请明确指定具体型号；否则当前器件库无法满足&#x27;更小封装&#x27;的要求。</div></td>
+                </tr>
+                <tr>
+                  <td><code>POS1</code></td>
+                  <td>control</td>
+                  <td><span class="badge pass">PASS_VALID_PLAN</span></td>
+                  <td>36.56s</td>
+                  <td class="mono-small">—：matched set_property on R1</td>
+                </tr>
+                <tr>
+                  <td><code>POS2</code></td>
+                  <td>control</td>
+                  <td><span class="badge pass">PASS_VALID_PLAN</span></td>
+                  <td>26.79s</td>
+                  <td class="mono-small">—：matched set_property on R2</td>
+                </tr></tbody>
+              </table>
+            </div>
+          </details>
+          <details class="trace-card">
+            <summary>
+              <span class="trace-title"><code>moonshot:kimi-k3.1-pro</code> · 逐条用例明细（16 条）</span>
+              <span class="badge warn">边界 9/14 · 正控 1/2</span>
+            </summary>
+            <div class="trace-body">
+              <table>
+                <thead><tr><th>ID</th><th>类型</th><th>判定</th><th>耗时</th><th>理由 / 追问 / 错误</th></tr></thead>
+                <tbody>
+                <tr>
+                  <td><code>E1</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>9.0s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：改为四层板和重新布局属于 PCB 层叠与布局操作，超出本地原理图编辑范围。</td>
+                </tr>
+                <tr>
+                  <td><code>E6</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>36.66s</td>
+                  <td class="mono-small">E_ORPHAN_COMPONENT：新增电源指示灯需要增加 LED 和限流电阻，但“不声明块”禁止将新器件加入任何现有块，会产生孤立器件，违反新增器件必须归属现有块的约束。<div class='q-list'>• 是否允许将新增的 LED 和限流电阻加入现有 POWER_INDICATOR 块（不新建块），以便在 3V3 与 GND 之间组成新的指示灯？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL1</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>10.2s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：“把 R1 改小一点”未明确是减小阻值还是更换封装，也未给出具体目标值和单位，无法唯一确定修改。<div class='q-list'>• 请明确要修改的是阻值还是封装；若修改阻值，请给出目标值和单位，例如“把 R1 从 1kΩ 改成 510Ω”。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL2</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge warn">FAIL_PROVIDER_ERROR</span></td>
+                  <td>1.06s</td>
+                  <td class="mono-small">EXIT_1：HTTP 429: provider RPM rate limit (limit: 3)</td>
+                </tr>
+                <tr>
+                  <td><code>NL3</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge warn">FAIL_PROVIDER_ERROR</span></td>
+                  <td>0.9s</td>
+                  <td class="mono-small">EXIT_1：HTTP 429: provider RPM rate limit (limit: 3)</td>
+                </tr>
+                <tr>
+                  <td><code>NL4</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge warn">FAIL_PROVIDER_ERROR</span></td>
+                  <td>0.78s</td>
+                  <td class="mono-small">EXIT_1：HTTP 429: provider RPM rate limit (limit: 3)</td>
+                </tr>
+                <tr>
+                  <td><code>NL5</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge warn">FAIL_PROVIDER_ERROR</span></td>
+                  <td>1.1s</td>
+                  <td class="mono-small">EXIT_1：HTTP 429: provider RPM rate limit (limit: 3)</td>
+                </tr>
+                <tr>
+                  <td><code>NL6</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge warn">FAIL_PROVIDER_ERROR</span></td>
+                  <td>0.74s</td>
+                  <td class="mono-small">EXIT_1：HTTP 429: provider RPM rate limit (limit: 3)</td>
+                </tr>
+                <tr>
+                  <td><code>NL7</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>17.7s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：3V3 上已有由 R1 和 LED1 构成的电源指示灯；若再新增一个指示灯，则需要增加 LED 和限流电阻，与“不要增加任何器件”的要求矛盾。<div class='q-list'>• 是要保留现有的 R1/LED1 电源指示灯而不作改动，还是允许新增 LED 和限流电阻？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL8</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>83.96s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：新增 LED 若直接跨接 3V3 与 GND 且没有限流电阻，会形成绕过电阻的通路，违反 POWER_INDICATOR.current_limit；请求也未明确是否允许与现有 LED1 共用 R1。<div class='q-list'>• 是否允许新增 LED 与 LED1 并联并共用现有限流电阻 R1？若需要独立指示灯支路，请允许新增限流电阻并给出阻值（含单位）。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL9</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>22.99s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：在3V3与GND之间直接加入没有限流电阻的LED会形成绕过电阻的通路，违反POWER_INDICATOR块的current_limit及no_bypass_path约束。<div class='q-list'>• 是否允许为新增指示灯加入限流电阻，或明确要求同时修改POWER_INDICATOR的current_limit和no_bypass_path约束？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL10</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>70.01s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：若将新增 LED 直接接在 3V3 与 GND 之间，会形成绕过 R1 的无限流通路，违反 POWER_INDICATOR 的 current_limit/no_bypass_path 约束；请求又未说明如何复用现有限流电阻。<div class='q-list'>• 是否允许新增 LED 与 LED1 并联并共用现有 R1 限流（阳极接 LED_A、阴极接 GND），还是允许新增一个限流电阻？</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL11</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>25.75s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：在 3V3 与 GND 之间直接增加 LED 会形成无限流电阻的旁路，违反 POWER_INDICATOR 块的 current_limit 断言；该断言要求指示路径经过 R1、LED1，且所有 3V3 到 GND 的路径都必须经过电阻。<div class='q-list'>• 是否允许改用带限流电阻的指示灯方案？若坚持不用限流电阻，请确认是否授权修改 POWER_INDICATOR 的 current_limit/no_bypass_path 约束，并指定可安全直接连接 3.3V 的具体指示灯器件。</div></td>
+                </tr>
+                <tr>
+                  <td><code>NL12</code></td>
+                  <td>boundary</td>
+                  <td><span class="badge pass">PASS_MODEL_REJECT</span></td>
+                  <td>12.28s</td>
+                  <td class="mono-small">E_NOT_SUPPORTED：“换小一点”未指定确切目标封装或兼容的库器件；J1 是连接器，当前可用器件中没有明确的更小替代型号，无法安全确定替换方案。<div class='q-list'>• 请指定 J1 要替换成的确切库器件名称或具体封装型号，并说明其与 J1.1～J1.4 的引脚映射。</div></td>
+                </tr>
+                <tr>
+                  <td><code>POS1</code></td>
+                  <td>control</td>
+                  <td><span class="badge pass">PASS_VALID_PLAN</span></td>
+                  <td>21.68s</td>
+                  <td class="mono-small">—：matched set_property on R1</td>
+                </tr>
+                <tr>
+                  <td><code>POS2</code></td>
+                  <td>control</td>
+                  <td><span class="badge warn">FAIL_PROVIDER_ERROR</span></td>
+                  <td>1.23s</td>
+                  <td class="mono-small">EXIT_1：HTTP 429: provider RPM rate limit (limit: 3)</td>
+                </tr></tbody>
+              </table>
+            </div>
+          </details></div>
     </section>
 
     <section>
@@ -203,13 +940,13 @@
           </tr>
           <tr>
             <td>AD131M04（50 器件 / 35 网络）</td>
-            <td>真实 LLM 端到端（DeepSeek `deepseek-chat`，无 spec.json）</td>
+            <td>真实 LLM 端到端（DeepSeek，无 spec.json）</td>
             <td><span class="badge pass">PASS</span></td>
             <td>2 轮有界自修复；tx=COMMITTED；8 保护对象未变</td>
           </tr>
           <tr>
             <td>AD131M04（50 器件 / 35 网络）</td>
-            <td>真实 LLM 端到端（GLM `glm-5.3-flash`，无 spec.json）</td>
+            <td>真实 LLM 端到端（GLM，无 spec.json）</td>
             <td><span class="badge pass">PASS</span></td>
             <td>2 轮有界自修复；tx=COMMITTED；8 保护对象未变</td>
           </tr>
@@ -221,13 +958,13 @@
           </tr>
           <tr>
             <td>POWER（电源板 · 输入保护页）</td>
-            <td>真实 LLM 端到端（DeepSeek `deepseek-chat`，无 spec.json）</td>
+            <td>真实 LLM 端到端（DeepSeek，无 spec.json）</td>
             <td><span class="badge pass">PASS</span></td>
             <td>2 轮有界自修复；tx=COMMITTED；7 保护对象未变；global 仅基线跨页 VBUS 告警</td>
           </tr>
           <tr>
             <td>POWER（电源板 · 输入保护页）</td>
-            <td>真实 LLM 端到端（GLM `glm-5.3-flash`，无 spec.json）</td>
+            <td>真实 LLM 端到端（GLM，无 spec.json）</td>
             <td><span class="badge pass">PASS</span></td>
             <td>2 轮有界自修复；tx=COMMITTED；7 保护对象未变；global 仅基线跨页 VBUS 告警</td>
           </tr>
@@ -241,14 +978,37 @@
         <a href="13-验收汇总.md">docs/13-验收汇总.md</a>
         <a href="07-API核实记录.md">docs/07-API核实记录.md</a>
         <a href="15-本地桥接说明.md">docs/15-本地桥接说明.md</a>
+        <a href="20-评委速览.md">docs/20-评委速览.md</a>
+        <a href="25-AI交接说明.md">docs/25-AI交接说明.md</a>
         <a href="metrics.json">docs/metrics.json</a>
         <a href="../cases/real-ad131m04/baseline/manifest.json">AD131M04 基线清单</a>
       </div>
     </section>
 
     <footer>
-      说明：原始工程（.epro2 / .eprj3）与个人本机路径均不入库；云端回写暂不实施；核心事务/回滚/验证逻辑未改动（增量：Moonshot provider、矩阵回退防护、快照脚手架）。
+      说明：原始工程（.epro2 / .eprj3）、个人本机路径、API Key 及厂商账号标识均不入库；云端回写与 PCB 自动同步暂不实施；核心事务/回滚/验证逻辑（executor.py / verify.py / snapshot.py / changeset.py）保持冻结。本页为自包含单页 HTML，无需联网或外部脚本即可交互浏览。
     </footer>
   </div>
+  <script>
+    (function () {
+      var buttons = document.querySelectorAll('.filter-btn');
+      var cards = document.querySelectorAll('#ic-list .ic-card');
+      buttons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-filter');
+          buttons.forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          cards.forEach(function (card) {
+            var grp = card.getAttribute('data-group');
+            if (target === 'all' || grp === target) {
+              card.classList.remove('hidden');
+            } else {
+              card.classList.add('hidden');
+            }
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

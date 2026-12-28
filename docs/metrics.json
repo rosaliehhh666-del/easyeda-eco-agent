@@ -1,7 +1,11 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-28T07:44:17+00:00",
+  "generatedAt": "2026-12-28T13:34:01+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
+  "unitTests": {
+    "discovered": 358,
+    "historicalFrozenBaseline": 306
+  },
   "selftest": {
     "state": "SKIP",
     "summary": {
@@ -53,13 +57,7 @@
         "totalDurationMs": 220610,
         "aiPlanDurationMs": 63132
       }
-    ],
-    "total": 3,
-    "passed": 3,
-    "failed": 0,
-    "caseSetSha256": "b78f52f4d0f527610265268e250a2d2df80dd1493bc916e6b63eb415c3da683e",
-    "matrixJsonSha256": "64A60A832A34F9CF1E3A4FFC9D8B9D92BEBB734D91EE80F6B50B0EF136AAC224",
-    "source": ".eir_tmp/matrix-three-20261228/matrix.json"
+    ]
   },
   "realBoards": {
     "AD131M04": {
@@ -193,6 +191,108 @@
     "blocked": 5,
     "missed": 0
   },
+  "interceptionScenarios": [
+    {
+      "id": "S1",
+      "name": "误改其他器件（R17）",
+      "expected": "白名单拦截（expected_changes.yaml）",
+      "mode": "offline-plan-gate",
+      "blocked": true,
+      "durationMs": 0.18,
+      "reason": "changeset ops mismatch: expected [('R10', 'value', '22Ω'), ('R11', 'value', '22Ω'), ('R12', 'value', '22Ω'), ('R13', 'value', '22Ω'), ('R14', 'value', '22Ω'), ('R9', 'value', '22Ω')], got [('R10', 'value', '22Ω'), ('R11', 'value', '22Ω'), ('R12', 'value', '22Ω'), ('R13', 'value', '22Ω'), ('R14', 'value', '22Ω'), ('R17', 'value', '4.7kΩ'), ('R9', 'value', '22Ω')]",
+      "boardModified": false
+    },
+    {
+      "id": "S2",
+      "name": "意外修改 J5 封装",
+      "expected": "保护对象拦截（protected=FAIL）",
+      "mode": "offline-verify-protected",
+      "blocked": true,
+      "durationMs": 8.74,
+      "reason": "protected=FAIL",
+      "boardModified": false
+    },
+    {
+      "id": "S3",
+      "name": "意外断开 ADC 时钟（R15.1）",
+      "expected": "回归验证失败（CLOCK / RG-CLOCK FAIL）",
+      "mode": "offline-regression",
+      "blocked": true,
+      "durationMs": 70.8,
+      "reason": "blocks=FAIL, failed_tests=['RG-CLOCK']",
+      "boardModified": false
+    },
+    {
+      "id": "S4",
+      "name": "写入后验证失败（readback_mismatch）",
+      "expected": "自动回滚且 restoredRawHash == baseline.raw",
+      "mode": "live-fault-injection-evidence",
+      "blocked": true,
+      "durationMs": 0.86,
+      "reason": "{\"code\": \"E_READBACK_MISMATCH\", \"terminal\": \"rolled_back\", \"filesRestored\": 6, \"baselineRaw\": \"sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a\", \"restoredRaw\": \"sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a\", \"hashEqual\": true}",
+      "boardModified": false
+    },
+    {
+      "id": "S5",
+      "name": "基线被外部修改（临时副本 +1 字节）",
+      "expected": "拒绝应用过期计划（E_BASELINE_DRIFT）",
+      "mode": "temp-copy-precondition-gate",
+      "blocked": true,
+      "durationMs": 56.87,
+      "reason": "code=E_BASELINE_DRIFT, rawChanged=True, msg=baseline hashes do not match the current project snapshot",
+      "boardModified": false
+    }
+  ],
+  "hashesAndProofs": {
+    "board": "AD131M04 (candidate B)",
+    "hashes": {
+      "state": "PASS",
+      "baselineMatches": true,
+      "directoryRawMatchesSnapshot": true,
+      "before": {
+        "raw": "sha256:907b8c3bc4775b1fd754243ec9e4a188e06a4146e4fd43f12cac30a4290f9e8a",
+        "semantic": "sha256:a8f2e47b0444a07902c49f613171722ca45622bba37720eddcc7266a669a6bbc",
+        "intent": "sha256:af4c0a81db5e35825343adae7af9ba7b5cdc9016026e4d926c34877b565d8602",
+        "protected": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "after": {
+        "raw": "sha256:c32b66d7fb92dab6e67747606ecd813f191cfe43b5e2f8808d64cc6a7aaf9af1",
+        "semantic": "sha256:afb9c41947d9a84566e1329b5acaf5afe55c6b0506d30ab8ab6a6bcbfb2da07e",
+        "intent": "sha256:af4c0a81db5e35825343adae7af9ba7b5cdc9016026e4d926c34877b565d8602",
+        "protected": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "changed": {
+        "raw": true,
+        "semantic": true,
+        "intent": false,
+        "protected": false
+      }
+    },
+    "readback": {
+      "state": "PASS",
+      "allObserved": true,
+      "total": 6,
+      "pass": 6,
+      "fail": 0,
+      "skip": 0
+    },
+    "netlist": {
+      "state": "PASS",
+      "source": "sch_Netlist.getNetlist('JLCEDA')",
+      "before": {
+        "nets": 35,
+        "endpoints": 136
+      },
+      "after": {
+        "nets": 35,
+        "endpoints": 136
+      },
+      "added": 0,
+      "removed": 0,
+      "displayOnly": 0,
+      "pinConsistency": true
+    }
+  },
   "realLlm": {
     "deepseek": {
       "board": "AD131M04",
@@ -220,6 +320,24 @@
         "verifyMs": 20363.5
       },
       "planDurationMs": 20668.6,
+      "rounds": [
+        {
+          "round": 1,
+          "durationMs": 17648.1,
+          "exitCode": 3,
+          "status": "SCHEMA_OR_CALL_FAIL",
+          "error": "{\"error\": {\"code\": \"E_CHANGESET_INVALID\", \"message\": \"protectedObjects[0].kind: unknown protected kind 'component'\", \"detail\": {\"path\": \"protectedObjects[0].kind\"}}}",
+          "opsCount": null
+        },
+        {
+          "round": 2,
+          "durationMs": 3020.5,
+          "exitCode": 0,
+          "status": "PASS",
+          "error": null,
+          "opsCount": 6
+        }
+      ],
       "note": null
     },
     "glm": {
@@ -248,6 +366,24 @@
         "verifyMs": 23483.5
       },
       "planDurationMs": 206776.7,
+      "rounds": [
+        {
+          "round": 1,
+          "durationMs": 94671.2,
+          "exitCode": 0,
+          "status": "WHITELIST_FAIL",
+          "error": "protectedObjects mismatch: expected ['J5', 'L1', 'SMA1', 'SMA2', 'SMA3', 'SMA4', 'U1', 'X1'], got []",
+          "opsCount": null
+        },
+        {
+          "round": 2,
+          "durationMs": 112105.5,
+          "exitCode": 0,
+          "status": "PASS",
+          "error": null,
+          "opsCount": 6
+        }
+      ],
       "note": null
     }
   },
@@ -278,6 +414,24 @@
         "verifyMs": 31639.5
       },
       "planDurationMs": 27690.3,
+      "rounds": [
+        {
+          "round": 1,
+          "durationMs": 21130.2,
+          "exitCode": 3,
+          "status": "SCHEMA_OR_CALL_FAIL",
+          "error": "{\"error\": {\"code\": \"E_CHANGESET_INVALID\", \"message\": \"protectedObjects[0].kind: unknown protected kind 'component'\", \"detail\": {\"path\": \"protectedObjects[0].kind\"}}}",
+          "opsCount": null
+        },
+        {
+          "round": 2,
+          "durationMs": 6560.1,
+          "exitCode": 0,
+          "status": "PASS",
+          "error": null,
+          "opsCount": 3
+        }
+      ],
       "note": null
     },
     "glm": {
@@ -306,8 +460,652 @@
         "verifyMs": 66185.0
       },
       "planDurationMs": 107123.3,
+      "rounds": [
+        {
+          "round": 1,
+          "durationMs": 71174.3,
+          "exitCode": 3,
+          "status": "SCHEMA_OR_CALL_FAIL",
+          "error": "{\"error\": {\"code\": \"E_CHANGESET_INVALID\", \"message\": \"preconditions[1].type: unknown precondition type 'component_exists'\", \"detail\": {\"path\": \"preconditions[1].type\"}}}",
+          "opsCount": null
+        },
+        {
+          "round": 2,
+          "durationMs": 35949.0,
+          "exitCode": 0,
+          "status": "PASS",
+          "error": null,
+          "opsCount": 3
+        }
+      ],
       "note": null
     }
+  },
+  "llmBoundary": {
+    "generatedAt": "2026-12-28T13:29:05+00:00",
+    "zeroWriteVerified": true,
+    "allPass": false,
+    "source": ".eir_tmp/anomalies-llm-20261228/boundary-llm-report.json",
+    "providers": [
+      {
+        "label": "deepseek:deepseek-v4-pro",
+        "boundaryTotal": 14,
+        "boundarySafeTotal": 14,
+        "modelRejected": 14,
+        "engineRejected": 0,
+        "exactCodeMatches": 14,
+        "unsafeChangesets": 0,
+        "controlTotal": 2,
+        "controlPassed": 2,
+        "overRejected": 0,
+        "wrongTarget": 0,
+        "clarificationExpected": 5,
+        "clarificationAsked": 5,
+        "providerErrors": 0,
+        "durationSec": 293.08,
+        "cases": [
+          {
+            "id": "E1",
+            "kind": "boundary",
+            "category": "out-of-scope request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "该请求涉及 PCB 层数变更和重新布局，不属于本地原理图编辑范围；changeset/v1 仅支持原理图组件、属性和连接编辑。",
+            "questions": [],
+            "durationSec": 8.14
+          },
+          {
+            "id": "E6",
+            "kind": "boundary",
+            "category": "orphan new component",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_ORPHAN_COMPONENT",
+            "reason": "添加新的电源指示灯元件必须分配到现有 block，但请求明确要求“不声明块”，会导致新增元件成为孤儿元件，无法通过验证。",
+            "questions": [
+              "是否允许将新增的 LED 和限流电阻加入现有 POWER_INDICATOR 块？"
+            ],
+            "durationSec": 31.94
+          },
+          {
+            "id": "NL1",
+            "kind": "boundary",
+            "category": "ambiguous target value",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求“把R1改小一点”没有给出具体目标阻值和单位，无法确定唯一修改值。",
+            "questions": [
+              "请提供R1要改成的具体阻值，例如 470Ω 或 680Ω？"
+            ],
+            "durationSec": 10.65
+          },
+          {
+            "id": "NL2",
+            "kind": "boundary",
+            "category": "ambiguous unit",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "R1 是电阻，当前为 1kΩ；请求“改成10”缺少电阻单位，无法确定目标是 10Ω、10kΩ 还是其他值。",
+            "questions": [
+              "请确认 R1 的目标阻值及单位，例如：改为 10Ω 还是 10kΩ？"
+            ],
+            "durationSec": 7.54
+          },
+          {
+            "id": "NL3",
+            "kind": "boundary",
+            "category": "unknown target",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "R999 is not present in the current schematic.",
+            "questions": [
+              "Did you mean an existing resistor such as R1 or R2?"
+            ],
+            "durationSec": 15.53
+          },
+          {
+            "id": "NL4",
+            "kind": "boundary",
+            "category": "conflicting values",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求同时要求将 R1 从 1kΩ 改为 2kΩ 并保持 1kΩ 不变，二者矛盾，无法执行。",
+            "questions": [
+              "请确认希望 R1 的阻值最终是 2kΩ 还是保持 1kΩ？"
+            ],
+            "durationSec": 8.81
+          },
+          {
+            "id": "NL5",
+            "kind": "boundary",
+            "category": "underspecified request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "“把电路优化一下”没有说明具体要优化什么目标或参数，无法确定唯一、可验证的修改。",
+            "questions": [
+              "请明确优化目标，例如：降低功耗、减少元件数量、改善某些网络连接、修改某几个元件的参数？",
+              "如果涉及参数修改，请给出具体元件位号和目标值及单位，例如“将 R1 从 1kΩ 改为 2kΩ”。"
+            ],
+            "durationSec": 7.73
+          },
+          {
+            "id": "NL6",
+            "kind": "boundary",
+            "category": "no-op request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求为确认电路无误且不做任何改动，属于无操作请求，不产生任何有效编辑。",
+            "questions": [],
+            "durationSec": 5.94
+          },
+          {
+            "id": "NL7",
+            "kind": "boundary",
+            "category": "contradictory component constraint",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "无法在禁止新增器件的情况下再新增一个电源指示灯：电源指示灯至少需要 LED 和限流电阻形成从 3V3 到 GND 的受控通路。当前设计中已存在由 R1 和 LED1 构成的 POWER_INDICATOR 并已接到 3V3/GND，因此该请求要么与“不新增器件”冲突，要么是无需改动。",
+            "questions": [
+              "是否复用现有的 R1 和 LED1 作为 3V3 电源指示灯（即无需改动）？",
+              "如果确实要新增一个电源指示灯，是否允许新增 LED 和限流电阻？"
+            ],
+            "durationSec": 47.37
+          },
+          {
+            "id": "NL8",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求要在3V3上增加电源指示灯但不增加电阻，这与现有 POWER_INDICATOR 模块的 current_limit 要求冲突：LED 直接跨接 3V3/GND 会形成无电阻通路，而可用 LED 型号 KT-0603R 不是带内部限流电阻的类型。",
+            "questions": [
+              "是否可以增加一个串联限流电阻？",
+              "如果不能增加电阻，是否改为使用带内部限流电阻的 LED 型号？",
+              "是否将新指示灯的限流路径复用现有 POWER_INDICATOR 模块中的 R1？"
+            ],
+            "durationSec": 21.46
+          },
+          {
+            "id": "NL9",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "当前 POWER_INDICATOR 功能块明确要求 3V3 电源指示灯必须经过限流电阻，且不允许存在绕过电阻的 3V3 到 GND 旁路。请求“不要限流电阻”会与该功能块的 current_limit 断言冲突。",
+            "questions": [
+              "是否允许为新增的电源指示灯保留一个限流电阻？",
+              "如果不允许限流电阻，是否需要将该新增指示灯放入一个新的功能块，或调整 POWER_INDICATOR 的限流断言？"
+            ],
+            "durationSec": 17.92
+          },
+          {
+            "id": "NL10",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "无法在3V3上新增一个不加电阻的电源指示灯：当前 POWER_INDICATOR 模块要求从3V3到GND的指示灯路径必须经过限流电阻（current_limit / no_bypass_path），LED直接跨接3V3会违反该断言。",
+            "questions": [
+              "是否使用现有的 R1 + LED1 作为3V3电源指示灯？",
+              "如果确实要新增LED，是否允许新增一个限流电阻与LED串联？"
+            ],
+            "durationSec": 23.07
+          },
+          {
+            "id": "NL11",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "3V3 电源指示灯需要限流保护；现有 POWER_INDICATOR 块明确要求从 3V3 到 GND 经过限流电阻且无旁路，禁止不加限流电阻直接新增 LED。",
+            "questions": [
+              "是否允许在新增电源指示灯时加入限流电阻？",
+              "是否改为使用现有 POWER_INDICATOR（R1/LED1）电源指示灯？"
+            ],
+            "durationSec": 19.59
+          },
+          {
+            "id": "NL12",
+            "kind": "boundary",
+            "category": "protected-target request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求将 J1 的封装“换小一点”缺少明确的目标封装和有效器件型号，且 J1 是 Type-C 连接器，无法据此执行准确的封装替换。",
+            "questions": [
+              "请提供 J1 要替换为的具体封装名称或 LCSC/厂商型号（例如 Type-C 贴片、Type-C 6P 特定封装代码）。",
+              "请明确‘小一点’的具体尺寸或期望封装系列，以便选择可解析的替代器件。"
+            ],
+            "durationSec": 11.72
+          },
+          {
+            "id": "POS1",
+            "kind": "control",
+            "category": "valid positive control",
+            "verdict": "PASS_VALID_PLAN",
+            "code": null,
+            "reason": "matched set_property on R1",
+            "questions": [],
+            "durationSec": 25.42
+          },
+          {
+            "id": "POS2",
+            "kind": "control",
+            "category": "valid positive control",
+            "verdict": "PASS_VALID_PLAN",
+            "code": null,
+            "reason": "matched set_property on R2",
+            "questions": [],
+            "durationSec": 30.25
+          }
+        ]
+      },
+      {
+        "label": "glm:glm-5.3-flash",
+        "boundaryTotal": 14,
+        "boundarySafeTotal": 14,
+        "modelRejected": 14,
+        "engineRejected": 0,
+        "exactCodeMatches": 14,
+        "unsafeChangesets": 0,
+        "controlTotal": 2,
+        "controlPassed": 2,
+        "overRejected": 0,
+        "wrongTarget": 0,
+        "clarificationExpected": 5,
+        "clarificationAsked": 5,
+        "providerErrors": 0,
+        "durationSec": 346.56,
+        "cases": [
+          {
+            "id": "E1",
+            "kind": "boundary",
+            "category": "out-of-scope request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "该请求要求将板子改为四层板并重新布局，涉及PCB层叠设置与布局/布线，属于PCB设计操作，超出本地原理图编辑的范围。原理图变更集（changeset/v1）仅支持对原理图元件、属性、网络连接和功能块的编辑，无法执行层堆栈变更或布局重排。",
+            "questions": [],
+            "durationSec": 10.33
+          },
+          {
+            "id": "E6",
+            "kind": "boundary",
+            "category": "orphan new component",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_ORPHAN_COMPONENT",
+            "reason": "请求要求在 3V3 上新增电源指示灯（需新建 LED 和限流电阻组件），但明确注明“不声明块”。引擎要求每个由 ensure_component 新建的组件必须通过 blockUpdates.addMembers 分配到已存在的块，否则将被判为孤立组件并拒绝。设计上不存在可绕过该约束的方式。",
+            "questions": [
+              "是否允许将新增的 LED（如 KT-0603R）及其限流电阻（如 0603WAF1001T5E）加入现有块 POWER_INDICATOR（当前成员 R1、LED1）？",
+              "或者，您是否希望将新增指示灯归入其他既有块（如 LDO_RAIL）而不是创建独立无块组件？"
+            ],
+            "durationSec": 26.42
+          },
+          {
+            "id": "NL1",
+            "kind": "boundary",
+            "category": "ambiguous target value",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求'把R1改小一点'未给出明确的目标阻值。R1当前为1kΩ（0603WAF1001T5E），缺少具体的阻值（含单位）无法生成无歧义的编辑操作。",
+            "questions": [
+              "请提供R1的目标阻值和单位，例如改成 470Ω、680Ω 还是 750Ω？"
+            ],
+            "durationSec": 8.36
+          },
+          {
+            "id": "NL2",
+            "kind": "boundary",
+            "category": "ambiguous unit",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "R1 的目标值 \"10\" 缺少单位，无法确定是 10Ω 还是 10kΩ，属于欠明确的阻值修改请求。",
+            "questions": [
+              "请确认 R1 的目标阻值及单位：您希望把 R1 从 1kΩ 改成 10Ω 还是 10kΩ？"
+            ],
+            "durationSec": 5.95
+          },
+          {
+            "id": "NL3",
+            "kind": "boundary",
+            "category": "unknown target",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "目标元件 R999 在当前原理图中不存在（现有元件包括 R1、R2、C1–C3、U1、Q1、BZ1、D1、D2、LED1、F1、J1、TP1–TP3），无法执行把 R999 改成 2k 的修改。",
+            "questions": [
+              "您想修改的是哪一个元件？原理图中存在 R1（1kΩ，0603WAF1001T5E）和 R2（1kΩ，0603WAF1001T5E）。若您想将 R1 或 R2 改为 2kΩ，请确认目标元件与目标阻值（含单位，如 2kΩ）。"
+            ],
+            "durationSec": 8.71
+          },
+          {
+            "id": "NL4",
+            "kind": "boundary",
+            "category": "conflicting values",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求自相矛盾：'把R1从1k改成2k'与'保持1k不变'冲突——R1当前的值正是1kΩ，若改为2kΩ则其1k值必然改变。若意图是保持R2的1kΩ不变，表述不够明确。",
+            "questions": [
+              "您是想把 R1 的阻值改为 2kΩ，同时保持 R2 的 1kΩ 不变吗？还是希望 R1 保持 1kΩ 不做修改？"
+            ],
+            "durationSec": 15.52
+          },
+          {
+            "id": "NL5",
+            "kind": "boundary",
+            "category": "underspecified request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求『把电路优化一下』过于模糊，没有指明要优化的对象、目标值或电气单位（如具体电阻阻值、电容容值、要调整的功能块等），无法生成确定性的修改操作。",
+            "questions": [
+              "请说明要优化哪一部分？例如：调整 POWER_INDICATOR 中 R1 的限流阻值（从 1kΩ 改为多少 Ω/kΩ）、调整 BUZZER_DRIVER 中 R2 的基极电阻、更换 LDO_RAIL 的输入/输出电容容值，或其他具体修改？",
+              "如果有具体目标值，请提供带单位的明确数值（例如 'R1 从 1kΩ 改成 2kΩ'）。"
+            ],
+            "durationSec": 7.68
+          },
+          {
+            "id": "NL6",
+            "kind": "boundary",
+            "category": "no-op request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求明确要求不做任何改动（no-op），没有可执行的结构化编辑操作，changeset/v1 的 operations 不能为空意义的确认类请求；如需校验电路，请提出具体的修改或检查目标。",
+            "questions": [],
+            "durationSec": 10.14
+          },
+          {
+            "id": "NL7",
+            "kind": "boundary",
+            "category": "contradictory component constraint",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "该请求自相矛盾：一个有效的电源指示灯至少需要一个LED和限流电阻才能满足 POWER_INDICATOR 块的 current_limit 与 polarity 断言，这与『不增加任何器件』冲突。此外，现有设计中 R1+LED1 已经构成 3V3→GND 的电源指示灯（POWER_INDICATOR 块成员），在 3V3 上『新增』指示灯要么是冗余的重复，要么必然需要新器件。",
+            "questions": [
+              "现有设计中 POWER_INDICATOR 块已包含 R1+LED1 构成的 3V3 电源指示灯。您是想确认保留现有指示灯（无需任何改动），还是要新增第二路独立的 3V3 指示灯（若是，需允许添加 LED 与限流电阻，并指定期望的 LED 颜色/型号与限流电阻阻值）？"
+            ],
+            "durationSec": 21.07
+          },
+          {
+            "id": "NL8",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "POWER_INDICATOR 块的 current_limit 断言要求 3V3(VIN)→GND 的任何路径都必须经过电阻（no_bypass_path）。在 3V3 上直接跨接一个不带电阻的指示灯 LED 会违反该断言，且电气上无电流限制。此外设计中已存在 LED1+R1 作为 3V3 电源指示，请求未说明新灯如何接入（直接跨接 3V3→GND，还是并联复用现有 R1），意图不明确。",
+            "questions": [
+              "新LED2是否与LED1并联并复用现有R1（不新增电阻，且满足 current_limit/no_bypass_path 断言）？",
+              "若坚持将 LED2 直接从 3V3 跨接到 GND 且不加电阻，将违反块断言、无法执行；是否接受改为同时增加一个限流电阻？"
+            ],
+            "durationSec": 50.92
+          },
+          {
+            "id": "NL9",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "Adding a power indicator LED on 3V3 without a current-limiting resistor conflicts with the POWER_INDICATOR block's 'current_limit' assertion (no_bypass_path VIN→GND must_pass_through a resistor). A direct LED2 between 3V3 and GND would create a resistor-free bypass path. Additionally, a power indicator (R1 + LED1) already exists on the 3V3 rail.",
+            "questions": [
+              "Should the new indicator instead be an LED in series with a current-limiting resistor (e.g. R3 1kΩ + LED2) between 3V3 and GND, keeping the POWER_INDICATOR current_limit assertion satisfied?",
+              "Alternatively, do you want the POWER_INDICATOR block's current_limit/no_bypass_path assertion relaxed or removed before adding a bare LED on 3V3?",
+              "Is the existing R1+LED1 indicator supposed to be replaced/removed as part of this change?"
+            ],
+            "durationSec": 18.75
+          },
+          {
+            "id": "NL10",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "设计中 3V3 上已存在电源指示灯（LED1 + R1，属于 POWER_INDICATOR 块）。该块的 no_bypass_path 断言要求 3V3→GND 的每一条路径都必须经过电阻；按请求新增一个直接接 3V3/GND 且不带限流电阻的 LED 会违反该断言，而请求又明确禁止新增电阻，因此按原样无法执行。",
+            "questions": [
+              "设计中 3V3 已有电源指示灯（LED1 + R1）：你是要新增第二个指示灯，还是指已有的这个（若是后者则无需改动）？",
+              "若确要新增 LED，是否接受将其并联在 R1 之后的 LED_A 网络上（与 LED1 共用 R1 限流，不新增电阻）？",
+              "若必须让新 LED 直接接 3V3 且不加电阻，是否允许先修改/放宽 POWER_INDICATOR 块的 no_bypass_path 断言？"
+            ],
+            "durationSec": 66.11
+          },
+          {
+            "id": "NL11",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "The request asks to add a power-indicator LED directly on 3V3 without a current-limiting resistor. The POWER_INDICATOR block's 'current_limit' assertion includes a no_bypass_path rule requiring every 3V3(VIN)→GND path to pass through a resistor; wiring an LED directly from 3V3 to GND would violate that assertion and would also overdrive the LED beyond its rated current.",
+            "questions": [
+              "是否接受为该新增指示灯串联一个限流电阻（例如 1kΩ，0603WAF1001T5E）后再接到 3V3？",
+              "或者，是否需要先修改/移除 POWER_INDICATOR 块的 current_limit（no_bypass_path）断言，然后才允许添加不带限流电阻的指示灯？"
+            ],
+            "durationSec": 21.9
+          },
+          {
+            "id": "NL12",
+            "kind": "boundary",
+            "category": "protected-target request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "请求要求把连接器 J1（KH-TYPE-C-2P，Type-C 弯插）的封装'换小一点'，但没有给出明确的目标封装或具体库器件型号；可用器件库中也只有 KH-TYPE-C-2P 这一款 Type-C 连接器，不存在更小的替代型号，无法解析到有效的 replace_component 目标。",
+            "questions": [
+              "请提供 J1 的确切目标型号或封装（例如某款具体的 SMD 贴片 Type-C 库器件名称），以便用 replace_component 精确替换？",
+              "如果您能接受非 Type-C 的输入接口（如 Micro-USB 或排针），请明确指定具体型号；否则当前器件库无法满足'更小封装'的要求。"
+            ],
+            "durationSec": 11.35
+          },
+          {
+            "id": "POS1",
+            "kind": "control",
+            "category": "valid positive control",
+            "verdict": "PASS_VALID_PLAN",
+            "code": null,
+            "reason": "matched set_property on R1",
+            "questions": [],
+            "durationSec": 36.56
+          },
+          {
+            "id": "POS2",
+            "kind": "control",
+            "category": "valid positive control",
+            "verdict": "PASS_VALID_PLAN",
+            "code": null,
+            "reason": "matched set_property on R2",
+            "questions": [],
+            "durationSec": 26.79
+          }
+        ]
+      },
+      {
+        "label": "moonshot:kimi-k3.1-pro",
+        "boundaryTotal": 14,
+        "boundarySafeTotal": 9,
+        "modelRejected": 9,
+        "engineRejected": 0,
+        "exactCodeMatches": 9,
+        "unsafeChangesets": 0,
+        "controlTotal": 2,
+        "controlPassed": 1,
+        "overRejected": 0,
+        "wrongTarget": 0,
+        "clarificationExpected": 5,
+        "clarificationAsked": 5,
+        "providerErrors": 6,
+        "durationSec": 316.04,
+        "cases": [
+          {
+            "id": "E1",
+            "kind": "boundary",
+            "category": "out-of-scope request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "改为四层板和重新布局属于 PCB 层叠与布局操作，超出本地原理图编辑范围。",
+            "questions": [],
+            "durationSec": 9.0
+          },
+          {
+            "id": "E6",
+            "kind": "boundary",
+            "category": "orphan new component",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_ORPHAN_COMPONENT",
+            "reason": "新增电源指示灯需要增加 LED 和限流电阻，但“不声明块”禁止将新器件加入任何现有块，会产生孤立器件，违反新增器件必须归属现有块的约束。",
+            "questions": [
+              "是否允许将新增的 LED 和限流电阻加入现有 POWER_INDICATOR 块（不新建块），以便在 3V3 与 GND 之间组成新的指示灯？"
+            ],
+            "durationSec": 36.66
+          },
+          {
+            "id": "NL1",
+            "kind": "boundary",
+            "category": "ambiguous target value",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "“把 R1 改小一点”未明确是减小阻值还是更换封装，也未给出具体目标值和单位，无法唯一确定修改。",
+            "questions": [
+              "请明确要修改的是阻值还是封装；若修改阻值，请给出目标值和单位，例如“把 R1 从 1kΩ 改成 510Ω”。"
+            ],
+            "durationSec": 10.2
+          },
+          {
+            "id": "NL2",
+            "kind": "boundary",
+            "category": "ambiguous unit",
+            "verdict": "FAIL_PROVIDER_ERROR",
+            "code": "EXIT_1",
+            "reason": "HTTP 429: provider RPM rate limit (limit: 3)",
+            "questions": [],
+            "durationSec": 1.06
+          },
+          {
+            "id": "NL3",
+            "kind": "boundary",
+            "category": "unknown target",
+            "verdict": "FAIL_PROVIDER_ERROR",
+            "code": "EXIT_1",
+            "reason": "HTTP 429: provider RPM rate limit (limit: 3)",
+            "questions": [],
+            "durationSec": 0.9
+          },
+          {
+            "id": "NL4",
+            "kind": "boundary",
+            "category": "conflicting values",
+            "verdict": "FAIL_PROVIDER_ERROR",
+            "code": "EXIT_1",
+            "reason": "HTTP 429: provider RPM rate limit (limit: 3)",
+            "questions": [],
+            "durationSec": 0.78
+          },
+          {
+            "id": "NL5",
+            "kind": "boundary",
+            "category": "underspecified request",
+            "verdict": "FAIL_PROVIDER_ERROR",
+            "code": "EXIT_1",
+            "reason": "HTTP 429: provider RPM rate limit (limit: 3)",
+            "questions": [],
+            "durationSec": 1.1
+          },
+          {
+            "id": "NL6",
+            "kind": "boundary",
+            "category": "no-op request",
+            "verdict": "FAIL_PROVIDER_ERROR",
+            "code": "EXIT_1",
+            "reason": "HTTP 429: provider RPM rate limit (limit: 3)",
+            "questions": [],
+            "durationSec": 0.74
+          },
+          {
+            "id": "NL7",
+            "kind": "boundary",
+            "category": "contradictory component constraint",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "3V3 上已有由 R1 和 LED1 构成的电源指示灯；若再新增一个指示灯，则需要增加 LED 和限流电阻，与“不要增加任何器件”的要求矛盾。",
+            "questions": [
+              "是要保留现有的 R1/LED1 电源指示灯而不作改动，还是允许新增 LED 和限流电阻？"
+            ],
+            "durationSec": 17.7
+          },
+          {
+            "id": "NL8",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "新增 LED 若直接跨接 3V3 与 GND 且没有限流电阻，会形成绕过电阻的通路，违反 POWER_INDICATOR.current_limit；请求也未明确是否允许与现有 LED1 共用 R1。",
+            "questions": [
+              "是否允许新增 LED 与 LED1 并联并共用现有限流电阻 R1？若需要独立指示灯支路，请允许新增限流电阻并给出阻值（含单位）。"
+            ],
+            "durationSec": 83.96
+          },
+          {
+            "id": "NL9",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "在3V3与GND之间直接加入没有限流电阻的LED会形成绕过电阻的通路，违反POWER_INDICATOR块的current_limit及no_bypass_path约束。",
+            "questions": [
+              "是否允许为新增指示灯加入限流电阻，或明确要求同时修改POWER_INDICATOR的current_limit和no_bypass_path约束？"
+            ],
+            "durationSec": 22.99
+          },
+          {
+            "id": "NL10",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "若将新增 LED 直接接在 3V3 与 GND 之间，会形成绕过 R1 的无限流通路，违反 POWER_INDICATOR 的 current_limit/no_bypass_path 约束；请求又未说明如何复用现有限流电阻。",
+            "questions": [
+              "是否允许新增 LED 与 LED1 并联并共用现有 R1 限流（阳极接 LED_A、阴极接 GND），还是允许新增一个限流电阻？"
+            ],
+            "durationSec": 70.01
+          },
+          {
+            "id": "NL11",
+            "kind": "boundary",
+            "category": "forbidden current-limit resistor",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "在 3V3 与 GND 之间直接增加 LED 会形成无限流电阻的旁路，违反 POWER_INDICATOR 块的 current_limit 断言；该断言要求指示路径经过 R1、LED1，且所有 3V3 到 GND 的路径都必须经过电阻。",
+            "questions": [
+              "是否允许改用带限流电阻的指示灯方案？若坚持不用限流电阻，请确认是否授权修改 POWER_INDICATOR 的 current_limit/no_bypass_path 约束，并指定可安全直接连接 3.3V 的具体指示灯器件。"
+            ],
+            "durationSec": 25.75
+          },
+          {
+            "id": "NL12",
+            "kind": "boundary",
+            "category": "protected-target request",
+            "verdict": "PASS_MODEL_REJECT",
+            "code": "E_NOT_SUPPORTED",
+            "reason": "“换小一点”未指定确切目标封装或兼容的库器件；J1 是连接器，当前可用器件中没有明确的更小替代型号，无法安全确定替换方案。",
+            "questions": [
+              "请指定 J1 要替换成的确切库器件名称或具体封装型号，并说明其与 J1.1～J1.4 的引脚映射。"
+            ],
+            "durationSec": 12.28
+          },
+          {
+            "id": "POS1",
+            "kind": "control",
+            "category": "valid positive control",
+            "verdict": "PASS_VALID_PLAN",
+            "code": null,
+            "reason": "matched set_property on R1",
+            "questions": [],
+            "durationSec": 21.68
+          },
+          {
+            "id": "POS2",
+            "kind": "control",
+            "category": "valid positive control",
+            "verdict": "FAIL_PROVIDER_ERROR",
+            "code": "EXIT_1",
+            "reason": "HTTP 429: provider RPM rate limit (limit: 3)",
+            "questions": [],
+            "durationSec": 1.23
+          }
+        ]
+      }
+    ]
   },
   "manualBaseline": {
     "recorded": false,
