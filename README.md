@@ -266,6 +266,7 @@ eir selftest --all --project cases/_baseline/board --providers providers.local.y
 | **F1–F6** 故障注入 | 读回不一致 / 持久化超时 / 网表失败 / 运行中人工修改 / 回滚中断 / 模型越权 | 分别回滚、降级标注、BLOCKED、零写入或中止；回滚中断 → 退出码 4 |
 | **T2** 删除功能块（已实跑） | 「删掉蜂鸣器驱动电路，但测试点和丝印要保留」 | 4×`remove_component(withWires)` + `disconnect_pin TP3.1` + `removeBlock`；BOM `+0/-4`、网络 `+2/-5`；回归 4/4、verify 六段全 PASS；`set_no_connect` BETA 降级入报告 |
 | **T3** 供电换型（已实跑，可选加分） | 「5V 输入改 3.3V 直供，去掉 LDO；Type-C 封装不许改」 | 4×`remove_component` + F1.2/TP1.1 重接 3V3 直供 + `removeBlock LDO_RAIL`（断言随块显式失效）；BOM `+0/-4`、网络身份 `+2/-3`（5V 并入 3V3）；verify 六段全 PASS（intent 5/5、regression 3/3、protected 1/1 footprint J1、trace 3/3）；`degraded=[]` |
+| **Change review**（实验性只读原型） | 合成跨页 LDO 参数、属性与外部 BOM 夹具 | 对照显式期望变更，标出漏改/额外改动、网络变化及所选 BOM 字段不一致；需手动提供快照/可选 BOM，尚无自动基线捕获或工程内 BOM 读取，不写工程、不判电气等效、不代表 P1 原工程复现。命令和边界见 [`cases/change-review/README.md`](cases/change-review/README.md) |
 
 一键回归（`bash cases/run-all.sh`）预期：
 
@@ -306,6 +307,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 ├── cases/                         # 可运行夹具（随仓库提交）
 │   ├── _baseline/                 # board/（.eprj3 文件夹工程）+ blocks.yaml + tests.yaml
 │   ├── t1-indicator/ · t2-remove-block/ · t3-power-resupply/
+│   ├── change-review/             # 合成输入的实验性只读审查原型
 │   ├── intent/ · n1-regression-neg/ · e2-unresolvable/ · e4-no-converge/ · g20-closure/
 │   ├── anomalies/ · fault/ · golden/ · matrix.yaml · run-all.sh
 └── scripts/
@@ -343,7 +345,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/21-答辩讲稿与实机补充演示.md](docs/21-答辩讲稿与实机补充演示.md) | 3 分钟答辩讲稿与 59 秒 EDA 实机补充片说明（补充片已合成，待上传） |
 | [docs/22-版本冻结清单.md](docs/22-版本冻结清单.md) | 稳定提交、标签解引用、bundle/证据 ZIP/视频/实机截图的 SHA-256 清单 |
 | [docs/23-干净环境复现.md](docs/23-干净环境复现.md) | 从冻结 bundle 建立干净检出的复现记录（无 Key、无 `.eir_tmp`、306 单测、run-all PASS/SKIP） |
-| [docs/24-ECO痛点访谈提纲.md](docs/24-ECO痛点访谈提纲.md) | 阶段 1 工程师访谈：统一 8 题、案例记录卡、四维打分与只读原型 Go/No-Go 判定 |
+| [docs/24-ECO痛点访谈提纲.md](docs/24-ECO痛点访谈提纲.md) | 10 题访谈提纲、单例与二手/模拟证据边界、受限原型判定，以及零手工输入、基线、规则责任等产品化待验证门槛 |
 | [docs/dashboard.html](docs/dashboard.html) · [docs/metrics.json](docs/metrics.json) | 静态验收看板（由实测数据生成）与指标 JSON（缺失项如实 `null`/`PENDING`） |
 
 ## 开发状态

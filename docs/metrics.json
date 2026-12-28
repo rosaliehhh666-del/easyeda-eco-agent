@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-25T13:30:48+00:00",
+  "generatedAt": "2026-12-25T15:00:27+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "selftest": {
     "state": "SKIP",

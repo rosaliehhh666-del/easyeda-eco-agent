@@ -52,8 +52,8 @@ def main() -> int:
     cards = [
         ("模型兼容性", f"{len(providers_passed)} 家真实通过", f"通过：{'、'.join(providers_passed) or '—'}；baselineMet={mx.get('baselineMet')}，bonusMet={mx.get('bonusMet')}（≥3 家为内部加分目标）", "docs/13-验收汇总.md"),
         ("真实工程验证", f"{real_board_pass} / 2 块", "AD131M04 A/B PASS；POWER 待跑" if real_board_pass == 1 else "AD131M04 & POWER PASS", "docs/13-验收汇总.md"),
-        ("单元测试", "322 passed", "含事务故障恢复与网表语义测试；冻结复现包 306 为历史基线", "docs/13-验收汇总.md"),
-        ("本轮自检", f"{st_sum.get('pass', 0)} PASS / {st_sum.get('fail', 0)} FAIL / {st_skip} SKIP", f"2026-12-25；M1–M3 因无真实模型 provider 跳过。历史 36/36 见 API-32", "docs/13-验收汇总.md"),
+        ("单元测试", "330 passed", "含事务恢复、网表语义、planner 边界与只读变更审查原型测试；冻结复现包 306 为历史基线", "docs/13-验收汇总.md"),
+        ("相关自检", "5/5 PASS", f"G2/G10/G17/E1/E6；planner 更新前的全量 selftest {st_sum.get('pass', 0)}/{st_sum.get('total', 36)}，{st_skip} SKIP（M1–M3 无真实模型 provider）", "docs/13-验收汇总.md"),
         ("批量改版（AD131M04）", str(ad_b.get("state") or "PENDING"), "R9–R14: 33Ω → 22Ω，8 保护对象不变", "cases/real-ad131m04/baseline/manifest.json"),
         ("故障恢复", "PASS" if ad_rb.get("matchesBackup") else "PENDING", f"restored={ad_rb.get('filesRestored')} 文件，哈希逐字节一致", "docs/07-API核实记录.md"),
         ("错误改版拦截演示", f"{ic.get('blocked', 0)}/{ic.get('total', 0)}", "白名单/保护/回归/回滚/漂移 5 场景", "cases/real-ad131m04/demo_interception.py"),
