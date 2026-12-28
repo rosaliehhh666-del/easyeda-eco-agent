@@ -1,0 +1,35 @@
+version: 1
+case: synthetic-cross-page-ldo-parameter-review-with-consistency
+provenance: synthetic fixture; not a reproduction of P1's original project
+require_bom: true
+bom_fields: [value, manufacturerPart, supplierPart, footprint]
+
+expected_component_changes:
+  - { ref: U_PWR, field: value, from: "LDO-OLD", to: "LDO-LP" }
+  - { ref: U_PWR, field: manufacturerPart, from: "MPN-LDO-OLD", to: "MPN-LDO-LP" }
+  - { ref: U_PWR, field: supplierPart, from: "C-OLD-LDO", to: "C-NEW-LDO" }
+  - { ref: C_PWR, field: value, from: "1uF", to: "10nF" }
+  - { ref: C_PWR, field: manufacturerPart, from: "MPN-CAP-OLD", to: "MPN-CAP-10N" }
+  - { ref: C_PWR, field: supplierPart, from: "C-OLD-CAP", to: "C-NEW-CAP-10N" }
+  - { ref: U_SENSOR, field: value, from: "LDO-OLD", to: "LDO-LP" }
+  - { ref: U_SENSOR, field: manufacturerPart, from: "MPN-LDO-OLD", to: "MPN-LDO-LP" }
+  - { ref: U_SENSOR, field: supplierPart, from: "C-OLD-LDO", to: "C-NEW-LDO" }
+  - { ref: C_SENSOR, field: value, from: "1uF", to: "22nF" }
+  - { ref: C_SENSOR, field: manufacturerPart, from: "MPN-CAP-OLD", to: "MPN-CAP-22N" }
+  - { ref: C_SENSOR, field: supplierPart, from: "C-OLD-CAP", to: "C-NEW-CAP-22N" }
+
+consistency_rules:
+  - id: LDO_SIBLING_FIELDS_SYNC
+    type: same_field_across_refs
+    desc: Cross-page LDO instances must keep identical part attributes and footprint
+    refs: [U_PWR, U_SENSOR]
+    fields: [value, manufacturerPart, supplierPart, footprint]
+  - id: LDO_LP_SOFTSTART_CAP
+    type: part_match_requires_fields
+    desc: When either LDO is upgraded to MPN-LDO-LP, both soft-start caps must be updated
+    when_any_ref: [U_PWR, U_SENSOR]
+    when_field: manufacturerPart
+    when_value: MPN-LDO-LP
+    require:
+      - { ref: C_PWR, field: value, allowed: ["10nF", "22nF"] }
+      - { ref: C_SENSOR, field: value, allowed: ["10nF", "22nF"] }

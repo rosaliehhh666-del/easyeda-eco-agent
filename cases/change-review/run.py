@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""Read-only review of snapshot changes against an ECO expectation and optional BOM."""
+"""Read-only review of snapshot or live .eprj3 project changes against an ECO expectation and BOM."""
 from __future__ import annotations
 
 import argparse
 import csv
 import hashlib
+import html
+import io
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
 
+from eir.adapter import AdapterError, resolve_project_index
 from eir.diff import diff_snapshots
-from eir.export import parse_bom_csv
+from eir.errors import EirError
+from eir.export import export_bom_live, parse_bom_csv
+from eir.snapshot import raw_hash, take_snapshot
 
 _COMPONENT_FIELDS = {
     "device",
@@ -33,6 +40,10 @@ _BOM_FIELDS = {
     "supplierPart": "supplierPart",
     "footprint": "footprintName",
 }
+_RULE_TYPES = {
+    "same_field_across_refs",
+    "part_match_requires_fields",
+}
 
 
 def _component_map(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -41,6 +52,18 @@ def _component_map(snapshot: dict[str, Any]) -> dict[str, dict[str, Any]]:
         for component in snapshot.get("components", [])
         if isinstance(component, dict) and component.get("ref")
     }
+
+
+def _norm_value(val: Any) -> str:
+    if isinstance(val, (list, dict)):
+        return json.dumps(val, sort_keys=True, ensure_ascii=False)
+    return "" if val is None else str(val).strip()
+
+
+def _fmt_value(val: Any) -> str:
+    if isinstance(val, (list, dict)):
+        return json.dumps(val, sort_keys=True, ensure_ascii=False)
+    return "" if val is None else str(val)
 
 
 def _change_key(item: dict[str, Any]) -> tuple[str, str, str, str]:
@@ -141,6 +164,219 @@ def _bom_review(
     }
 
 
+def _consistency_review(
+    after: dict[str, Any], rules: Any
+) -> dict[str, Any]:
+    if rules is None or rules == []:
+        return {
+            "state": "SKIP",
+            "reason": "no consistency_rules declared",
+            "rules": [],
+        }
+    if not isinstance(rules, list):
+        raise ValueError("consistency_rules must be a list")
+
+    components = _component_map(after)
+    seen_ids: set[str] = set()
+    evaluated: list[dict[str, Any]] = []
+
+    for rule in rules:
+        if not isinstance(rule, dict):
+            raise ValueError("each consistency rule must be a mapping")
+        rule_id = rule.get("id")
+        if not isinstance(rule_id, str) or not rule_id.strip():
+            raise ValueError("each consistency rule requires a non-empty string id")
+        if rule_id in seen_ids:
+            raise ValueError(f"duplicate consistency rule id: {rule_id}")
+        seen_ids.add(rule_id)
+
+        rule_type = rule.get("type")
+        if rule_type not in _RULE_TYPES:
+            raise ValueError(f"unsupported consistency rule type: {rule_type}")
+        desc = rule.get("desc")
+        if desc is not None and not isinstance(desc, str):
+            raise ValueError(f"consistency rule '{rule_id}' desc must be a string")
+
+        if rule_type == "same_field_across_refs":
+            refs = rule.get("refs")
+            fields = rule.get("fields")
+            if (
+                not isinstance(refs, list)
+                or len(refs) < 2
+                or not all(isinstance(r, str) and r.strip() for r in refs)
+                or len(set(refs)) != len(refs)
+            ):
+                raise ValueError(
+                    f"rule '{rule_id}' requires refs with at least 2 unique non-empty strings"
+                )
+            if (
+                not isinstance(fields, list)
+                or not fields
+                or not all(isinstance(f, str) and f in _COMPONENT_FIELDS for f in fields)
+            ):
+                raise ValueError(
+                    f"rule '{rule_id}' requires a non-empty fields list from supported fields"
+                )
+            missing_refs = [r for r in refs if r not in components]
+            present_refs = [r for r in refs if r in components]
+            mismatches: list[dict[str, Any]] = []
+            for field in fields:
+                values_by_ref = {r: components[r].get(field) for r in present_refs}
+                distinct = {_norm_value(v) for v in values_by_ref.values()}
+                if len(distinct) > 1:
+                    mismatches.append({"field": field, "values": values_by_ref})
+            state = "PASS" if not missing_refs and not mismatches else "FAIL"
+            entry: dict[str, Any] = {
+                "id": rule_id,
+                "type": rule_type,
+                "state": state,
+                "refs": refs,
+                "fields": fields,
+                "missing_refs": missing_refs,
+                "mismatches": mismatches,
+            }
+            if desc is not None:
+                entry["desc"] = desc
+            evaluated.append(entry)
+
+        elif rule_type == "part_match_requires_fields":
+            has_when_ref = "when_ref" in rule
+            has_when_any_ref = "when_any_ref" in rule
+            if has_when_ref == has_when_any_ref:
+                raise ValueError(
+                    f"rule '{rule_id}' requires exactly one of when_ref or when_any_ref"
+                )
+            if has_when_ref:
+                when_ref = rule.get("when_ref")
+                if not isinstance(when_ref, str) or not when_ref.strip():
+                    raise ValueError(f"rule '{rule_id}' when_ref must be a non-empty string")
+                trigger_refs = [when_ref]
+            else:
+                when_any_ref = rule.get("when_any_ref")
+                if (
+                    not isinstance(when_any_ref, list)
+                    or not when_any_ref
+                    or not all(isinstance(r, str) and r.strip() for r in when_any_ref)
+                ):
+                    raise ValueError(
+                        f"rule '{rule_id}' when_any_ref must be a non-empty list of strings"
+                    )
+                trigger_refs = list(when_any_ref)
+
+            when_field = rule.get("when_field")
+            if when_field not in _COMPONENT_FIELDS:
+                raise ValueError(
+                    f"rule '{rule_id}' when_field must be a supported component field"
+                )
+            if "when_value" not in rule or rule.get("when_value") is None:
+                raise ValueError(f"rule '{rule_id}' requires a non-null when_value")
+            when_value = rule.get("when_value")
+            if isinstance(when_value, (list, dict)):
+                raise ValueError(f"rule '{rule_id}' when_value must be a scalar")
+
+            require_list = rule.get("require")
+            if not isinstance(require_list, list) or not require_list:
+                raise ValueError(f"rule '{rule_id}' requires a non-empty require list")
+            validated_reqs: list[dict[str, Any]] = []
+            for req in require_list:
+                if not isinstance(req, dict):
+                    raise ValueError(f"rule '{rule_id}' require entries must be mappings")
+                req_ref = req.get("ref")
+                req_field = req.get("field")
+                if not isinstance(req_ref, str) or not req_ref.strip():
+                    raise ValueError(f"rule '{rule_id}' require entry needs a non-empty ref")
+                if req_field not in _COMPONENT_FIELDS:
+                    raise ValueError(
+                        f"rule '{rule_id}' require field must be a supported component field"
+                    )
+                has_eq = "equals" in req
+                has_allowed = "allowed" in req
+                if has_eq == has_allowed:
+                    raise ValueError(
+                        f"rule '{rule_id}' require entry needs exactly one of equals or allowed"
+                    )
+                if has_allowed:
+                    allowed = req.get("allowed")
+                    if not isinstance(allowed, list) or not allowed:
+                        raise ValueError(
+                            f"rule '{rule_id}' require allowed must be a non-empty list"
+                        )
+                validated_reqs.append(req)
+
+            target_norm = _norm_value(when_value)
+            matched_refs = [
+                r
+                for r in trigger_refs
+                if r in components and _norm_value(components[r].get(when_field)) == target_norm
+            ]
+            if not matched_refs:
+                entry = {
+                    "id": rule_id,
+                    "type": rule_type,
+                    "state": "SKIP",
+                    "triggered": False,
+                    "matched_refs": [],
+                    "violations": [],
+                }
+                if desc is not None:
+                    entry["desc"] = desc
+                evaluated.append(entry)
+                continue
+
+            violations: list[dict[str, Any]] = []
+            for req in validated_reqs:
+                req_ref = req["ref"]
+                req_field = req["field"]
+                expected_val = req["equals"] if "equals" in req else req["allowed"]
+                if req_ref not in components:
+                    violations.append(
+                        {
+                            "ref": req_ref,
+                            "field": req_field,
+                            "expected": expected_val,
+                            "actual": None,
+                            "reason": "missing_ref",
+                        }
+                    )
+                    continue
+                actual_val = components[req_ref].get(req_field)
+                actual_norm = _norm_value(actual_val)
+                if "equals" in req:
+                    ok_val = actual_norm == _norm_value(req["equals"])
+                else:
+                    ok_val = actual_norm in {_norm_value(v) for v in req["allowed"]}
+                if not ok_val:
+                    violations.append(
+                        {
+                            "ref": req_ref,
+                            "field": req_field,
+                            "expected": expected_val,
+                            "actual": actual_val,
+                            "reason": "value_mismatch",
+                        }
+                    )
+            entry = {
+                "id": rule_id,
+                "type": rule_type,
+                "state": "PASS" if not violations else "FAIL",
+                "triggered": True,
+                "matched_refs": matched_refs,
+                "violations": violations,
+            }
+            if desc is not None:
+                entry["desc"] = desc
+            evaluated.append(entry)
+
+    states = [r["state"] for r in evaluated]
+    if "FAIL" in states:
+        overall = "FAIL"
+    elif "PASS" in states:
+        overall = "PASS"
+    else:
+        overall = "SKIP"
+    return {"state": overall, "rules": evaluated}
+
+
 def review_snapshots(
     before: dict[str, Any],
     after: dict[str, Any],
@@ -230,12 +466,12 @@ def review_snapshots(
     unexpected_net_additions = [
         net
         for net in object_diff["nets"]["added"]
-        if not any(_net_matches(expected, net) for expected in expected_net_additions)
+        if not any(_net_matches(expected_net, net) for expected_net in expected_net_additions)
     ]
     unexpected_net_removals = [
         net
         for net in object_diff["nets"]["removed"]
-        if not any(_net_matches(expected, net) for expected in expected_net_removals)
+        if not any(_net_matches(expected_net, net) for expected_net in expected_net_removals)
     ]
     missing_net_additions = [
         net
@@ -270,6 +506,11 @@ def review_snapshots(
     else:
         bom_result = _bom_review(after, bom_text, bom_fields)
 
+    consistency_result = _consistency_review(after, expected.get("consistency_rules"))
+    consistency_failures = sum(
+        1 for rule in consistency_result["rules"] if rule["state"] == "FAIL"
+    )
+
     component_scope_ok = not (
         missing_expected
         or unexpected_actual
@@ -278,7 +519,12 @@ def review_snapshots(
         or missing_component_additions
         or missing_component_removals
     )
-    ok = component_scope_ok and net_scope_ok and bom_result["state"] in ("PASS", "SKIP")
+    ok = (
+        component_scope_ok
+        and net_scope_ok
+        and bom_result["state"] in ("PASS", "SKIP")
+        and consistency_result["state"] in ("PASS", "SKIP")
+    )
     return {
         "schema": "change-review/v1",
         "case": expected.get("case", "unnamed"),
@@ -302,11 +548,15 @@ def review_snapshots(
             "missing_net_removals": len(missing_net_removals),
             "net_label_changes": len(net_label_changes),
             "bom": bom_result["state"],
+            "consistency": consistency_result["state"],
+            "consistency_failures": consistency_failures,
         },
         "component_review": {
             "state": "PASS" if component_scope_ok else "FAIL",
             "expected": expected_changes,
             "actual": actual_changes,
+            "added": actual_additions,
+            "removed": actual_removals,
             "missing_expected": missing_expected,
             "unexpected_actual": unexpected_actual,
             "unexpected_additions": unexpected_component_additions,
@@ -327,11 +577,39 @@ def review_snapshots(
             "unexpected_removals": unexpected_net_removals,
         },
         "bom_review": bom_result,
+        "consistency_review": consistency_result,
     }
 
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _project_root(path: Path) -> Path:
+    return resolve_project_index(path).parent
+
+
+def _capture_live_project(
+    project_path: Path, *, exe: str | None
+) -> tuple[dict[str, Any], Path, str]:
+    root = _project_root(project_path)
+    before_raw = raw_hash(root)
+    snap = take_snapshot(project_path, exe=exe)
+    after_raw = raw_hash(root)
+    if before_raw != after_raw:
+        raise ValueError("live project modified during read-only snapshot")
+    return snap, root, after_raw
+
+
+def _capture_live_bom(
+    project_path: Path, project_root: Path, *, exe: str | None
+) -> str:
+    before_raw = raw_hash(project_root)
+    live = export_bom_live(project_path, exe=exe)
+    after_raw = raw_hash(project_root)
+    if before_raw != after_raw:
+        raise ValueError("live project modified during read-only BOM export")
+    return str(live["text"])
 
 
 def _markdown(report: dict[str, Any], inputs: dict[str, str]) -> str:
@@ -341,10 +619,19 @@ def _markdown(report: dict[str, Any], inputs: dict[str, str]) -> str:
         f"- Result: **{report['state']}**",
         f"- Provenance: {report['provenance']}",
         "- Input handling: read-only; reports are written only to the selected output directory.",
-        "",
-        "## Inputs",
-        "",
     ]
+    sources = report.get("input_sources")
+    if isinstance(sources, dict):
+        lines.append(
+            f"- Input sources: before=`{sources.get('before')}`, "
+            f"after=`{sources.get('after')}`, bom=`{sources.get('bom')}`"
+        )
+    if report.get("zero_write_verified") is True:
+        lines.append("- Zero-write verification: **PASS** (live project raw hash unchanged)")
+    timings = report.get("timings_ms")
+    if isinstance(timings, dict) and "total" in timings:
+        lines.append(f"- End-to-end duration: {timings['total']} ms")
+    lines.extend(["", "## Inputs", ""])
     for label, digest in inputs.items():
         lines.append(f"- `{label}` SHA-256: `{digest}`")
     lines.extend(["", "## Expected vs actual component changes", ""])
@@ -374,7 +661,7 @@ def _markdown(report: dict[str, Any], inputs: dict[str, str]) -> str:
             f"(added {len(report['net_review']['added'])}, "
             f"removed {len(report['net_review']['removed'])}, "
             f"label changes {len(report['net_review']['label_changes'])})",
-            f"- External BOM consistency: **{report['bom_review']['state']}**",
+            f"- BOM consistency: **{report['bom_review']['state']}**",
         ]
     )
     for item in report["component_review"]["unexpected_additions"]:
@@ -405,17 +692,388 @@ def _markdown(report: dict[str, Any], inputs: dict[str, str]) -> str:
             f"- BOM mismatch `{item['ref']}.{item['field']}`: "
             f"snapshot `{item['snapshot']}`, BOM `{item['bom']}`"
         )
+    consistency = report.get("consistency_review") or {}
+    if consistency.get("rules"):
+        lines.extend(
+            [
+                "",
+                "## Consistency rules",
+                "",
+                f"- Overall consistency: **{consistency['state']}**",
+            ]
+        )
+        for rule in consistency["rules"]:
+            desc_part = f" — {rule['desc']}" if rule.get("desc") else ""
+            lines.append(f"- `{rule['id']}` ({rule['type']}): **{rule['state']}**{desc_part}")
+            for ref in rule.get("missing_refs", []):
+                lines.append(f"  - MISSING ref: `{ref}`")
+            for mm in rule.get("mismatches", []):
+                formatted = ", ".join(f"{r}={v!r}" for r, v in mm["values"].items())
+                lines.append(f"  - MISMATCH `{mm['field']}`: {formatted}")
+            for viol in rule.get("violations", []):
+                lines.append(
+                    f"  - VIOLATION `{viol['ref']}.{viol['field']}` "
+                    f"({viol['reason']}): expected `{viol['expected']}`, actual `{viol['actual']}`"
+                )
     lines.extend(
         [
             "",
             "> This prototype checks declared component additions/removals and property "
-            "changes, expected net endpoint changes, and optional snapshot-to-BOM consistency. "
-            "It does not judge electrical equivalence, validate BOM manufacturer suitability, "
-            "or approve an ECO.",
+            "changes, expected net endpoint changes, optional snapshot-to-BOM consistency, "
+            "and optional explicit consistency rules. It does not judge electrical equivalence, "
+            "validate BOM manufacturer suitability, or approve an ECO.",
             "",
         ]
     )
     return "\n".join(lines)
+
+
+def _diff_csv(report: dict[str, Any]) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(
+        ["category", "status", "target", "field", "expected_or_before", "actual_or_after", "detail"]
+    )
+
+    comp = report["component_review"]
+    missing_keys = {_change_key(item) for item in comp["missing_expected"]}
+    unexpected_keys = {_change_key(item) for item in comp["unexpected_actual"]}
+    for item in comp["actual"]:
+        status = "UNEXPECTED" if _change_key(item) in unexpected_keys else "EXPECTED_MATCH"
+        writer.writerow(
+            [
+                "component_change",
+                status,
+                item["ref"],
+                item["field"],
+                _fmt_value(item["from"]),
+                _fmt_value(item["to"]),
+                "",
+            ]
+        )
+    for item in comp["missing_expected"]:
+        if _change_key(item) in missing_keys:
+            writer.writerow(
+                [
+                    "component_change",
+                    "MISSING",
+                    item["ref"],
+                    item["field"],
+                    _fmt_value(item["from"]),
+                    _fmt_value(item["to"]),
+                    "expected change not observed",
+                ]
+            )
+
+    unexpected_adds = set(comp["unexpected_additions"])
+    missing_adds = set(comp["missing_additions"])
+    unexpected_rems = set(comp["unexpected_removals"])
+    missing_rems = set(comp["missing_removals"])
+    for ref in sorted(comp.get("added", [])):
+        status = "UNEXPECTED" if ref in unexpected_adds else "EXPECTED_MATCH"
+        writer.writerow(["component_addition", status, ref, "", "added" if status == "EXPECTED_MATCH" else "", "added", ""])
+    for ref in sorted(missing_adds):
+        writer.writerow(["component_addition", "MISSING", ref, "", "added", "", "expected addition not observed"])
+    for ref in sorted(comp.get("removed", [])):
+        status = "UNEXPECTED" if ref in unexpected_rems else "EXPECTED_MATCH"
+        writer.writerow(["component_removal", status, ref, "", "removed" if status == "EXPECTED_MATCH" else "", "removed", ""])
+    for ref in sorted(missing_rems):
+        writer.writerow(["component_removal", "MISSING", ref, "", "removed", "", "expected removal not observed"])
+
+    net = report["net_review"]
+    for item in net["unexpected_additions"]:
+        writer.writerow(
+            ["net_change", "UNEXPECTED_ADD", ",".join(item["endpoints"]), "", "", item.get("label") or "", ""]
+        )
+    for item in net["unexpected_removals"]:
+        writer.writerow(
+            ["net_change", "UNEXPECTED_REMOVE", ",".join(item["endpoints"]), "", item.get("label") or "", "", ""]
+        )
+    for item in net["missing_additions"]:
+        writer.writerow(
+            ["net_change", "MISSING_ADD", ",".join(item["endpoints"]), "", item.get("label") or "", "", ""]
+        )
+    for item in net["missing_removals"]:
+        writer.writerow(
+            ["net_change", "MISSING_REMOVE", ",".join(item["endpoints"]), "", item.get("label") or "", "", ""]
+        )
+    for item in net["label_changes"]:
+        writer.writerow(
+            [
+                "net_change",
+                "LABEL_CHANGE",
+                item.get("identity") or "",
+                "labels",
+                _fmt_value(item.get("before")),
+                _fmt_value(item.get("after")),
+                "display-only net label change",
+            ]
+        )
+
+    bom = report["bom_review"]
+    for item in bom.get("mismatches", []):
+        writer.writerow(
+            [
+                "bom",
+                "MISMATCH",
+                item["ref"],
+                item["field"],
+                _fmt_value(item["snapshot"]),
+                _fmt_value(item["bom"]),
+                "snapshot vs BOM mismatch",
+            ]
+        )
+    for ref in bom.get("missing_refs", []):
+        writer.writerow(["bom", "MISSING_REF", ref, "", "in_snapshot", "", "missing in BOM"])
+    for ref in bom.get("extra_refs", []):
+        writer.writerow(["bom", "EXTRA_REF", ref, "", "", "in_bom", "extra in BOM"])
+    for ref in bom.get("duplicate_refs", []):
+        writer.writerow(["bom", "DUPLICATE_REF", ref, "", "", "duplicate", "duplicate ref in BOM"])
+
+    consistency = report.get("consistency_review") or {}
+    for rule in consistency.get("rules", []):
+        if rule["state"] != "FAIL":
+            continue
+        rid = rule["id"]
+        for ref in rule.get("missing_refs", []):
+            writer.writerow(["consistency", "FAIL", ref, "", "present", "missing", f"rule={rid} missing_ref"])
+        for mm in rule.get("mismatches", []):
+            writer.writerow(
+                [
+                    "consistency",
+                    "FAIL",
+                    ",".join(rule.get("refs", [])),
+                    mm["field"],
+                    "equal_across_refs",
+                    json.dumps(mm["values"], ensure_ascii=False, sort_keys=True),
+                    f"rule={rid} mismatch",
+                ]
+            )
+        for viol in rule.get("violations", []):
+            writer.writerow(
+                [
+                    "consistency",
+                    "FAIL",
+                    viol["ref"],
+                    viol["field"],
+                    _fmt_value(viol["expected"]),
+                    _fmt_value(viol["actual"]),
+                    f"rule={rid} {viol['reason']}",
+                ]
+            )
+
+    return buffer.getvalue()
+
+
+def _html(report: dict[str, Any], inputs: dict[str, str]) -> str:
+    esc = html.escape
+    state = report["state"]
+    badge_class = "pass" if state == "PASS" else "fail"
+    summary = report["summary"]
+    sources = report.get("input_sources") or {}
+    timings = report.get("timings_ms") or {}
+    zero_write = report.get("zero_write_verified")
+
+    input_rows = "\n".join(
+        f"<tr><td><code>{esc(label)}</code></td><td><code>{esc(digest)}</code></td></tr>"
+        for label, digest in inputs.items()
+    )
+
+    comp = report["component_review"]
+    missing_keys = {_change_key(item) for item in comp["missing_expected"]}
+    unexpected_keys = {_change_key(item) for item in comp["unexpected_actual"]}
+    comp_rows_list: list[str] = []
+    for item in comp["actual"]:
+        st = "UNEXPECTED" if _change_key(item) in unexpected_keys else "MATCH"
+        cls = "fail" if st == "UNEXPECTED" else "pass"
+        comp_rows_list.append(
+            f"<tr><td><span class='tag {cls}'>{esc(st)}</span></td>"
+            f"<td><code>{esc(str(item['ref']))}</code></td>"
+            f"<td><code>{esc(str(item['field']))}</code></td>"
+            f"<td>{esc(_fmt_value(item['from']))}</td>"
+            f"<td>{esc(_fmt_value(item['to']))}</td></tr>"
+        )
+    for item in comp["missing_expected"]:
+        if _change_key(item) in missing_keys:
+            comp_rows_list.append(
+                f"<tr><td><span class='tag fail'>MISSING</span></td>"
+                f"<td><code>{esc(str(item['ref']))}</code></td>"
+                f"<td><code>{esc(str(item['field']))}</code></td>"
+                f"<td>{esc(_fmt_value(item['from']))}</td>"
+                f"<td>{esc(_fmt_value(item['to']))}</td></tr>"
+            )
+    for ref in comp["unexpected_additions"]:
+        comp_rows_list.append(
+            f"<tr><td><span class='tag fail'>UNEXPECTED ADD</span></td>"
+            f"<td><code>{esc(ref)}</code></td><td>-</td><td>-</td><td>added</td></tr>"
+        )
+    for ref in comp["missing_additions"]:
+        comp_rows_list.append(
+            f"<tr><td><span class='tag fail'>MISSING ADD</span></td>"
+            f"<td><code>{esc(ref)}</code></td><td>-</td><td>added</td><td>-</td></tr>"
+        )
+    for ref in comp["unexpected_removals"]:
+        comp_rows_list.append(
+            f"<tr><td><span class='tag fail'>UNEXPECTED REMOVE</span></td>"
+            f"<td><code>{esc(ref)}</code></td><td>-</td><td>-</td><td>removed</td></tr>"
+        )
+    for ref in comp["missing_removals"]:
+        comp_rows_list.append(
+            f"<tr><td><span class='tag fail'>MISSING REMOVE</span></td>"
+            f"<td><code>{esc(ref)}</code></td><td>-</td><td>removed</td><td>-</td></tr>"
+        )
+    comp_rows = "\n".join(comp_rows_list) or "<tr><td colspan='5'>No component changes.</td></tr>"
+
+    bom = report["bom_review"]
+    bom_rows_list: list[str] = []
+    for item in bom.get("mismatches", []):
+        bom_rows_list.append(
+            f"<tr><td><span class='tag fail'>MISMATCH</span></td>"
+            f"<td><code>{esc(str(item['ref']))}</code></td>"
+            f"<td><code>{esc(str(item['field']))}</code></td>"
+            f"<td>{esc(_fmt_value(item['snapshot']))}</td>"
+            f"<td>{esc(_fmt_value(item['bom']))}</td></tr>"
+        )
+    for label, status in (
+        ("missing_refs", "MISSING_REF"),
+        ("extra_refs", "EXTRA_REF"),
+        ("duplicate_refs", "DUPLICATE_REF"),
+    ):
+        for ref in bom.get(label, []):
+            bom_rows_list.append(
+                f"<tr><td><span class='tag fail'>{status}</span></td>"
+                f"<td><code>{esc(str(ref))}</code></td><td>-</td><td>-</td><td>-</td></tr>"
+            )
+    bom_rows = "\n".join(bom_rows_list) or f"<tr><td colspan='5'>BOM state: {esc(bom['state'])}</td></tr>"
+
+    consistency = report.get("consistency_review") or {}
+    cons_rows_list: list[str] = []
+    for rule in consistency.get("rules", []):
+        rstate = rule["state"]
+        rcls = "pass" if rstate == "PASS" else ("fail" if rstate == "FAIL" else "skip")
+        details: list[str] = []
+        if rule.get("desc"):
+            details.append(rule["desc"])
+        if rule.get("missing_refs"):
+            details.append("missing refs: " + ", ".join(rule["missing_refs"]))
+        for mm in rule.get("mismatches", []):
+            details.append(
+                f"mismatch {mm['field']}: "
+                + ", ".join(f"{r}={v}" for r, v in mm["values"].items())
+            )
+        for viol in rule.get("violations", []):
+            details.append(
+                f"violation {viol['ref']}.{viol['field']} ({viol['reason']}): "
+                f"expected {_fmt_value(viol['expected'])}, actual {_fmt_value(viol['actual'])}"
+            )
+        cons_rows_list.append(
+            f"<tr><td><code>{esc(rule['id'])}</code></td>"
+            f"<td><code>{esc(rule['type'])}</code></td>"
+            f"<td><span class='tag {rcls}'>{esc(rstate)}</span></td>"
+            f"<td>{esc('; '.join(details) if details else '-')}</td></tr>"
+        )
+    cons_rows = "\n".join(cons_rows_list) or "<tr><td colspan='4'>No consistency rules declared.</td></tr>"
+
+    timing_html = ""
+    if timings:
+        t_items = "".join(
+            f"<tr><td><code>{esc(str(k))}</code></td><td>{esc(str(v))} ms</td></tr>"
+            for k, v in timings.items()
+        )
+        timing_html = f"<section><h2>Timings</h2><table><thead><tr><th>Stage</th><th>Duration</th></tr></thead><tbody>{t_items}</tbody></table></section>"
+
+    zero_write_banner = ""
+    if zero_write is True:
+        zero_write_banner = "<div class='banner pass-bg'>Read-only zero-write check: <strong>PASS</strong> (live project raw hash unchanged)</div>"
+    elif sources:
+        zero_write_banner = "<div class='banner'>Read-only file review (no live project opened)</div>"
+
+    source_line = ""
+    if sources:
+        source_line = (
+            f"<p class='meta'>Sources: before=<code>{esc(str(sources.get('before')))}</code> · "
+            f"after=<code>{esc(str(sources.get('after')))}</code> · "
+            f"bom=<code>{esc(str(sources.get('bom')))}</code></p>"
+        )
+
+    net = report["net_review"]
+    net_summary = (
+        f"<p>Network scope: <span class='tag {'pass' if net['state'] == 'PASS' else 'fail'}'>"
+        f"{esc(net['state'])}</span> — added {len(net['added'])}, removed {len(net['removed'])}, "
+        f"label changes {len(net['label_changes'])}, unexpected add {len(net['unexpected_additions'])}, "
+        f"unexpected remove {len(net['unexpected_removals'])}, missing add {len(net['missing_additions'])}, "
+        f"missing remove {len(net['missing_removals'])}.</p>"
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ECO Review — {esc(str(report['case']))}</title>
+<style>
+  body {{ font-family: system-ui, -apple-system, Segoe UI, sans-serif; color: #1f2937; margin: 24px auto; max-width: 980px; padding: 0 16px; line-height: 1.45; }}
+  h1 {{ margin: 0 0 8px 0; font-size: 24px; }}
+  h2 {{ font-size: 16px; margin: 22px 0 8px 0; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }}
+  .meta {{ color: #4b5563; font-size: 13px; margin: 4px 0; }}
+  .banner {{ padding: 8px 12px; border-radius: 6px; background: #f3f4f6; margin: 12px 0; font-size: 13px; }}
+  .pass-bg {{ background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }}
+  .tag {{ display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }}
+  .pass {{ background: #dcfce7; color: #166534; }}
+  .fail {{ background: #fee2e2; color: #991b1b; }}
+  .skip {{ background: #e5e7eb; color: #374151; }}
+  .kpis {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }}
+  .kpi {{ border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px; background: #fafafa; }}
+  .kpi .label {{ font-size: 11px; color: #6b7280; text-transform: uppercase; }}
+  .kpi .value {{ font-size: 18px; font-weight: 700; margin-top: 2px; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }}
+  th, td {{ border: 1px solid #e5e7eb; padding: 6px 8px; text-align: left; vertical-align: top; }}
+  th {{ background: #f9fafb; font-weight: 600; }}
+  code {{ font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }}
+  footer {{ margin-top: 24px; padding-top: 10px; border-top: 1px solid #e5e7eb; font-size: 12px; color: #6b7280; }}
+  @media print {{ body {{ margin: 0; max-width: none; }} .kpi {{ break-inside: avoid; }} table {{ break-inside: auto; }} tr {{ break-inside: avoid; }} }}
+</style>
+</head>
+<body>
+<header>
+  <h1>ECO Review: {esc(str(report['case']))} <span class="tag {badge_class}">{esc(state)}</span></h1>
+  <p class="meta">Provenance: {esc(str(report['provenance']))} · Schema: <code>{esc(str(report['schema']))}</code></p>
+  {source_line}
+  {zero_write_banner}
+</header>
+<section class="kpis">
+  <div class="kpi"><div class="label">Component Changes</div><div class="value">{summary['actual_component_changes']} / {summary['expected_component_changes']}</div></div>
+  <div class="kpi"><div class="label">Missing / Unexpected</div><div class="value">{summary['missing_expected']} / {summary['unexpected_actual']}</div></div>
+  <div class="kpi"><div class="label">Network Scope</div><div class="value">{esc(net['state'])}</div></div>
+  <div class="kpi"><div class="label">BOM Consistency</div><div class="value">{esc(summary['bom'])}</div></div>
+  <div class="kpi"><div class="label">Consistency Rules</div><div class="value">{esc(summary['consistency'])} ({summary['consistency_failures']} fail)</div></div>
+</section>
+<section>
+  <h2>Inputs (SHA-256)</h2>
+  <table><thead><tr><th>Input</th><th>SHA-256</th></tr></thead><tbody>{input_rows}</tbody></table>
+</section>
+<section>
+  <h2>Component Changes</h2>
+  <table><thead><tr><th>Status</th><th>Ref</th><th>Field</th><th>Before / Expected</th><th>After / Expected</th></tr></thead><tbody>{comp_rows}</tbody></table>
+</section>
+<section>
+  <h2>Network Scope</h2>
+  {net_summary}
+</section>
+<section>
+  <h2>BOM Consistency</h2>
+  <table><thead><tr><th>Status</th><th>Ref</th><th>Field</th><th>Snapshot</th><th>BOM</th></tr></thead><tbody>{bom_rows}</tbody></table>
+</section>
+<section>
+  <h2>Consistency Rules</h2>
+  <table><thead><tr><th>Rule ID</th><th>Type</th><th>State</th><th>Details</th></tr></thead><tbody>{cons_rows}</tbody></table>
+</section>
+{timing_html}
+<footer>
+  This experimental read-only prototype checks declared component additions/removals and property changes, expected net endpoint changes, optional snapshot-to-BOM consistency, and optional explicit consistency rules. It does not judge electrical equivalence, validate manufacturer suitability, or approve an ECO.
+</footer>
+</body>
+</html>
+"""
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -425,52 +1083,171 @@ def _load_json(path: Path) -> dict[str, Any]:
     return value
 
 
+def _protected_dir_for_project(path: Path) -> Path:
+    resolved = path.resolve()
+    if resolved.suffix.lower() == ".eprj3" and resolved.exists() and resolved.is_file():
+        return resolved.parent
+    return resolved
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--before", required=True, type=Path, help="baseline snapshot/v1 JSON")
-    parser.add_argument("--after", required=True, type=Path, help="candidate snapshot/v1 JSON")
+    parser.add_argument("--before", type=Path, help="baseline snapshot/v1 JSON")
+    parser.add_argument("--before-project", type=Path, help="baseline local .eprj3 project or dir")
+    parser.add_argument("--after", type=Path, help="candidate snapshot/v1 JSON")
+    parser.add_argument("--after-project", type=Path, help="candidate local .eprj3 project or dir")
     parser.add_argument("--expected", required=True, type=Path, help="version-1 expected changes YAML")
     parser.add_argument("--bom", type=Path, help="optional external BOM CSV/TSV")
+    parser.add_argument("--auto-bom", action="store_true", help="export BOM live from --after-project")
+    parser.add_argument("--exe", default=None, help="optional path to lceda-pro executable")
     parser.add_argument("--out", required=True, type=Path, help="separate report output directory")
     args = parser.parse_args(argv)
 
-    input_paths = [args.before.resolve(), args.after.resolve(), args.expected.resolve()]
+    if (args.before is None) == (args.before_project is None):
+        parser.error("provide exactly one of --before or --before-project")
+    if (args.after is None) == (args.after_project is None):
+        parser.error("provide exactly one of --after or --after-project")
+    if args.bom is not None and args.auto_bom:
+        parser.error("--bom and --auto-bom are mutually exclusive")
+    if args.auto_bom and args.after_project is None:
+        parser.error("--auto-bom requires --after-project")
+
+    protected_dirs = [args.expected.resolve().parent]
+    if args.before is not None:
+        protected_dirs.append(args.before.resolve().parent)
+    if args.after is not None:
+        protected_dirs.append(args.after.resolve().parent)
     if args.bom is not None:
-        input_paths.append(args.bom.resolve())
+        protected_dirs.append(args.bom.resolve().parent)
+    if args.before_project is not None:
+        protected_dirs.append(_protected_dir_for_project(args.before_project))
+    if args.after_project is not None:
+        protected_dirs.append(_protected_dir_for_project(args.after_project))
+
     output_dir = args.out.resolve()
     if any(
-        output_dir == path.parent
-        or path.parent in output_dir.parents
-        or output_dir in path.parents
-        for path in input_paths
+        output_dir == d or d in output_dir.parents or output_dir in d.parents
+        for d in protected_dirs
     ):
-        parser.error("--out must be outside the input files' parent directories")
+        parser.error("--out must be outside all input and project directories")
+
+    t_start = time.perf_counter()
+    timings_ms: dict[str, float] = {
+        "before_capture": 0.0,
+        "after_capture": 0.0,
+        "bom_capture": 0.0,
+        "review": 0.0,
+        "report_write": 0.0,
+        "total": 0.0,
+    }
+    project_raw_hashes: dict[str, str] = {}
+    used_live = False
 
     try:
-        before = _load_json(args.before)
-        after = _load_json(args.after)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        named_paths: dict[str, Path] = {"expected": args.expected.resolve()}
+
+        t0 = time.perf_counter()
+        if args.before_project is not None:
+            used_live = True
+            before, _before_root, before_raw = _capture_live_project(
+                args.before_project, exe=args.exe
+            )
+            project_raw_hashes["before"] = before_raw
+            before_out = output_dir / "before.snapshot.json"
+            before_out.write_text(
+                json.dumps(before, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            named_paths["before"] = before_out
+            before_source = "live_project"
+        else:
+            before = _load_json(args.before)
+            named_paths["before"] = args.before.resolve()
+            before_source = "snapshot_file"
+        timings_ms["before_capture"] = round((time.perf_counter() - t0) * 1000.0, 1)
+
+        t0 = time.perf_counter()
+        after_root: Path | None = None
+        if args.after_project is not None:
+            used_live = True
+            after, after_root, after_raw = _capture_live_project(
+                args.after_project, exe=args.exe
+            )
+            project_raw_hashes["after"] = after_raw
+            after_out = output_dir / "after.snapshot.json"
+            after_out.write_text(
+                json.dumps(after, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            )
+            named_paths["after"] = after_out
+            after_source = "live_project"
+        else:
+            after = _load_json(args.after)
+            named_paths["after"] = args.after.resolve()
+            after_source = "snapshot_file"
+        timings_ms["after_capture"] = round((time.perf_counter() - t0) * 1000.0, 1)
+
+        t0 = time.perf_counter()
+        if args.auto_bom:
+            assert after_root is not None
+            bom_text = _capture_live_bom(args.after_project, after_root, exe=args.exe)
+            bom_out = output_dir / "bom.csv"
+            bom_out.write_text(bom_text, encoding="utf-8")
+            named_paths["bom"] = bom_out
+            bom_source = "live_project_bom"
+        elif args.bom is not None:
+            bom_text = args.bom.read_text(encoding="utf-8-sig")
+            named_paths["bom"] = args.bom.resolve()
+            bom_source = "external_bom"
+        else:
+            bom_text = None
+            bom_source = "none"
+        timings_ms["bom_capture"] = round((time.perf_counter() - t0) * 1000.0, 1)
+
         expected_doc = yaml.safe_load(args.expected.read_text(encoding="utf-8")) or {}
         if not isinstance(expected_doc, dict):
             raise ValueError("expected changes YAML must contain a mapping")
-        bom_text = args.bom.read_text(encoding="utf-8-sig") if args.bom else None
+
+        t0 = time.perf_counter()
         report = review_snapshots(before, after, expected_doc, bom_text)
-        named_paths = {
-            "before": args.before.resolve(),
-            "after": args.after.resolve(),
-            "expected": args.expected.resolve(),
-        }
-        if args.bom is not None:
-            named_paths["bom"] = args.bom.resolve()
+        timings_ms["review"] = round((time.perf_counter() - t0) * 1000.0, 1)
+
         input_hashes = {label: _sha256(path) for label, path in named_paths.items()}
         report["input_sha256"] = input_hashes
-        output_dir.mkdir(parents=True, exist_ok=True)
-        (output_dir / "report.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        report["input_sources"] = {
+            "before": before_source,
+            "after": after_source,
+            "bom": bom_source,
+        }
+        report["zero_write_verified"] = True if used_live else None
+        if project_raw_hashes:
+            report["project_raw_hashes"] = project_raw_hashes
+        report["timings_ms"] = timings_ms
+
+        t0 = time.perf_counter()
+        timings_ms["total"] = round((t0 - t_start) * 1000.0, 1)
         (output_dir / "report.md").write_text(
             _markdown(report, input_hashes), encoding="utf-8"
         )
-    except (OSError, json.JSONDecodeError, yaml.YAMLError, csv.Error, ValueError) as exc:
+        (output_dir / "report.html").write_text(
+            _html(report, input_hashes), encoding="utf-8"
+        )
+        (output_dir / "diff.csv").write_text(
+            _diff_csv(report), encoding="utf-8-sig"
+        )
+        timings_ms["report_write"] = round((time.perf_counter() - t0) * 1000.0, 1)
+        timings_ms["total"] = round((time.perf_counter() - t_start) * 1000.0, 1)
+        (output_dir / "report.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    except (
+        OSError,
+        json.JSONDecodeError,
+        yaml.YAMLError,
+        csv.Error,
+        ValueError,
+        AdapterError,
+        EirError,
+    ) as exc:
         print(f"change-review: invalid input: {exc}", file=sys.stderr)
         return 2
 

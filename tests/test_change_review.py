@@ -162,5 +162,322 @@ class ChangeReviewTest(unittest.TestCase):
         self.assertEqual(report["net_review"]["label_changes"][0]["after"], ["VIN"])
 
 
+def _load_change_review_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "change_review_runner", ROOT / "cases" / "change-review" / "run.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ChangeReviewConsistencyAndCliTest(unittest.TestCase):
+    def _load_expected_consistency(self) -> dict:
+        return yaml.safe_load(
+            (FIXTURES / "expected_changes_with_consistency.yaml").read_text(encoding="utf-8")
+        )
+
+    def test_same_field_across_refs_passes_on_complete(self):
+        report = REVIEW(
+            load_json("before.json"),
+            load_json("complete.json"),
+            self._load_expected_consistency(),
+            load_bom("complete-bom.csv"),
+        )
+        self.assertEqual(report["state"], "PASS")
+        self.assertEqual(report["consistency_review"]["state"], "PASS")
+        self.assertEqual(report["summary"]["consistency"], "PASS")
+        self.assertEqual(report["summary"]["consistency_failures"], 0)
+
+    def test_same_field_across_refs_fails_on_divergence_and_missing_ref(self):
+        after = load_json("complete.json")
+        for comp in after["components"]:
+            if comp["ref"] == "U_SENSOR":
+                comp["manufacturerPart"] = "MPN-LDO-OTHER"
+        expected = {
+            "version": 1,
+            "expected_component_changes": [],
+            "consistency_rules": [
+                {
+                    "id": "SIBLING_CHECK",
+                    "type": "same_field_across_refs",
+                    "refs": ["U_PWR", "U_SENSOR"],
+                    "fields": ["manufacturerPart"],
+                },
+                {
+                    "id": "MISSING_REF_CHECK",
+                    "type": "same_field_across_refs",
+                    "refs": ["U_PWR", "U_MISSING"],
+                    "fields": ["value"],
+                },
+            ],
+        }
+        report = REVIEW(after, after, expected)
+        self.assertEqual(report["state"], "FAIL")
+        self.assertEqual(report["consistency_review"]["state"], "FAIL")
+        self.assertEqual(report["summary"]["consistency_failures"], 2)
+        by_id = {r["id"]: r for r in report["consistency_review"]["rules"]}
+        self.assertEqual(by_id["SIBLING_CHECK"]["state"], "FAIL")
+        self.assertEqual(by_id["SIBLING_CHECK"]["mismatches"][0]["field"], "manufacturerPart")
+        self.assertEqual(by_id["MISSING_REF_CHECK"]["missing_refs"], ["U_MISSING"])
+
+    def test_part_match_requires_fields_pass_fail_and_skip(self):
+        expected = self._load_expected_consistency()
+        # PASS on complete
+        ok_report = REVIEW(
+            load_json("before.json"),
+            load_json("complete.json"),
+            expected,
+            load_bom("complete-bom.csv"),
+        )
+        ok_rule = next(
+            r for r in ok_report["consistency_review"]["rules"] if r["id"] == "LDO_LP_SOFTSTART_CAP"
+        )
+        self.assertEqual(ok_rule["state"], "PASS")
+        self.assertTrue(ok_rule["triggered"])
+
+        # FAIL on missed cross-page (C_SENSOR remains 1uF)
+        fail_report = REVIEW(
+            load_json("before.json"),
+            load_json("missed-cross-page.json"),
+            expected,
+            load_bom("missed-cross-page-bom.csv"),
+        )
+        self.assertEqual(fail_report["state"], "FAIL")
+        fail_rule = next(
+            r for r in fail_report["consistency_review"]["rules"] if r["id"] == "LDO_LP_SOFTSTART_CAP"
+        )
+        self.assertEqual(fail_rule["state"], "FAIL")
+        self.assertEqual(fail_rule["violations"][0]["ref"], "C_SENSOR")
+        self.assertEqual(fail_rule["violations"][0]["actual"], "1uF")
+
+        # SKIP when trigger value is absent (before.json still has MPN-LDO-OLD)
+        skip_expected = {
+            "version": 1,
+            "expected_component_changes": [],
+            "consistency_rules": [expected["consistency_rules"][1]],
+        }
+        skip_report = REVIEW(load_json("before.json"), load_json("before.json"), skip_expected)
+        self.assertEqual(skip_report["consistency_review"]["state"], "SKIP")
+        self.assertEqual(skip_report["consistency_review"]["rules"][0]["state"], "SKIP")
+        self.assertFalse(skip_report["consistency_review"]["rules"][0]["triggered"])
+
+    def test_invalid_consistency_rules_raise_value_error(self):
+        before = load_json("before.json")
+        with self.assertRaises(ValueError):
+            REVIEW(
+                before,
+                before,
+                {
+                    "version": 1,
+                    "expected_component_changes": [],
+                    "consistency_rules": [{"id": "BAD", "type": "unknown_rule"}],
+                },
+            )
+        with self.assertRaises(ValueError):
+            REVIEW(
+                before,
+                before,
+                {
+                    "version": 1,
+                    "expected_component_changes": [],
+                    "consistency_rules": [
+                        {
+                            "id": "DUP",
+                            "type": "same_field_across_refs",
+                            "refs": ["U_PWR", "U_SENSOR"],
+                            "fields": ["value"],
+                        },
+                        {
+                            "id": "DUP",
+                            "type": "same_field_across_refs",
+                            "refs": ["U_PWR", "U_SENSOR"],
+                            "fields": ["footprint"],
+                        },
+                    ],
+                },
+            )
+
+    def test_cli_live_project_and_auto_bom_generates_archivable_reports(self):
+        import csv
+        import io
+        import json
+        import tempfile
+        from unittest import mock
+
+        mod = _load_change_review_module()
+        before_snap = load_json("before.json")
+        after_snap = load_json("complete.json")
+        bom_text = load_bom("complete-bom.csv")
+
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            before_dir = tmp / "before-proj"
+            after_dir = tmp / "after-proj"
+            before_dir.mkdir()
+            after_dir.mkdir()
+            (before_dir / "board.eprj3").write_text("{}", encoding="utf-8")
+            (after_dir / "board.eprj3").write_text("{}", encoding="utf-8")
+            out_dir = tmp / "out"
+            expected_path = FIXTURES / "expected_changes_with_consistency.yaml"
+
+            with (
+                mock.patch.object(mod, "raw_hash", return_value="sha256:stable"),
+                mock.patch.object(mod, "take_snapshot", side_effect=[before_snap, after_snap]),
+                mock.patch.object(mod, "export_bom_live", return_value={"text": bom_text}),
+            ):
+                rc = mod.main(
+                    [
+                        "--before-project",
+                        str(before_dir),
+                        "--after-project",
+                        str(after_dir),
+                        "--auto-bom",
+                        "--expected",
+                        str(expected_path),
+                        "--out",
+                        str(out_dir),
+                    ]
+                )
+
+            self.assertEqual(rc, 0)
+            for fname in (
+                "report.json",
+                "report.md",
+                "report.html",
+                "diff.csv",
+                "before.snapshot.json",
+                "after.snapshot.json",
+                "bom.csv",
+            ):
+                self.assertTrue((out_dir / fname).is_file(), f"missing {fname}")
+
+            report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["state"], "PASS")
+            self.assertEqual(
+                report["input_sources"],
+                {
+                    "before": "live_project",
+                    "after": "live_project",
+                    "bom": "live_project_bom",
+                },
+            )
+            self.assertTrue(report["zero_write_verified"])
+            self.assertGreaterEqual(report["timings_ms"]["total"], 0.0)
+
+            html_text = (out_dir / "report.html").read_text(encoding="utf-8")
+            self.assertIn("PASS", html_text)
+            for digest in report["input_sha256"].values():
+                self.assertIn(digest, html_text)
+
+            csv_text = (out_dir / "diff.csv").read_text(encoding="utf-8-sig")
+            rows = list(csv.reader(io.StringIO(csv_text)))
+            self.assertEqual(
+                rows[0],
+                [
+                    "category",
+                    "status",
+                    "target",
+                    "field",
+                    "expected_or_before",
+                    "actual_or_after",
+                    "detail",
+                ],
+            )
+            self.assertGreater(len(rows), 1)
+
+    def test_cli_flag_validation_and_out_guard(self):
+        import contextlib
+        import io
+        import tempfile
+
+        mod = _load_change_review_module()
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            proj_dir = tmp / "proj"
+            proj_dir.mkdir()
+            (proj_dir / "board.eprj3").write_text("{}", encoding="utf-8")
+            expected_path = FIXTURES / "expected_changes.yaml"
+            before_file = FIXTURES / "before.json"
+            after_file = FIXTURES / "complete.json"
+            bom_file = FIXTURES / "complete-bom.csv"
+            out_dir = tmp / "out"
+
+            bad_argvs = [
+                # Both --before and --before-project
+                [
+                    "--before", str(before_file),
+                    "--before-project", str(proj_dir),
+                    "--after", str(after_file),
+                    "--expected", str(expected_path),
+                    "--out", str(out_dir),
+                ],
+                # Both --bom and --auto-bom
+                [
+                    "--before", str(before_file),
+                    "--after-project", str(proj_dir),
+                    "--bom", str(bom_file),
+                    "--auto-bom",
+                    "--expected", str(expected_path),
+                    "--out", str(out_dir),
+                ],
+                # --auto-bom without --after-project
+                [
+                    "--before", str(before_file),
+                    "--after", str(after_file),
+                    "--auto-bom",
+                    "--expected", str(expected_path),
+                    "--out", str(out_dir),
+                ],
+                # --out inside project directory
+                [
+                    "--before-project", str(proj_dir),
+                    "--after-project", str(proj_dir),
+                    "--expected", str(expected_path),
+                    "--out", str(proj_dir / "nested-out"),
+                ],
+            ]
+            for argv in bad_argvs:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as ctx:
+                        mod.main(argv)
+                self.assertEqual(ctx.exception.code, 2)
+
+    def test_cli_fails_if_live_project_raw_hash_changes_during_read(self):
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+
+        mod = _load_change_review_module()
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            proj_dir = tmp / "proj"
+            proj_dir.mkdir()
+            (proj_dir / "board.eprj3").write_text("{}", encoding="utf-8")
+            out_dir = tmp / "out"
+
+            with (
+                mock.patch.object(
+                    mod, "raw_hash", side_effect=["sha256:before", "sha256:changed"]
+                ),
+                mock.patch.object(mod, "take_snapshot", return_value=load_json("before.json")),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                rc = mod.main(
+                    [
+                        "--before-project", str(proj_dir),
+                        "--after", str(FIXTURES / "complete.json"),
+                        "--expected", str(FIXTURES / "expected_changes.yaml"),
+                        "--out", str(out_dir),
+                    ]
+                )
+            self.assertEqual(rc, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
+
