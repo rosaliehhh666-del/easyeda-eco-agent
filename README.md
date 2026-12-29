@@ -422,7 +422,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 - [x] 真实模型跨板复用 POWER（12/23，API-37）：`cases/real-power/run_llm.py` 跑 DeepSeek 与 GLM 各 2 轮有界自修复 PASS（`tx=COMMITTED`、`expected_changes=MATCH`、protected 7/7；global 仅基线既有跨页 VBUS 告警），详见 `docs/13` §10.1
 - [x] 5 类 AI 错误拦截演示（5/5）+ 指标/静态看板（12/23，API-36）：`demo_interception.py`、`benchmark_metrics.py`、`build_dashboard.py`，详见 `docs/13` §11
 - [x] 真实结构性案例 AD131M04 TP1（12/23，API-39）：`cases/real-ad131m04-tp1/`，在 `3.3V_A` 新增测试点 `TP1`，离线 spec 与 DeepSeek Chat 真实模型端到端均 PASS（六段全 PASS、intent 11/11、regression 5/5、protected 8/8）；评审材料 `docs/18`/`19`
-- [ ] 演示视频（M4）：本地终稿 `easyeda-eco-agent-demo-v4.mp4`（3:28，配音+字幕）+ 59 秒 EDA 实机补充片 `easyeda-eco-agent-demo-eda-supplement.mp4`（改前 33Ω → 离线复放 → 改后 22Ω → verify 报告；说明见 `docs/21`，SHA-256 见 `docs/22`）；备份位于 `<BACKUP_DIR>`；**待上传 B 站后回填链接**
+- [ ] 演示视频（M4）：本地终稿 `easyeda-eco-agent-demo-v4.mp4`（3:28，配音+字幕）+ 59 秒 EDA 实机补充片 `easyeda-eco-agent-demo-eda-supplement.mp4`（改前 33Ω → 离线复放 → 改后 22Ω → verify 报告；说明见 `docs/21`）+ 58.7 秒高光补充片 `easyeda-eco-agent-demo-highlights.mp4`（可选；三支 SHA-256 均见 `docs/22`，`release-manifest.json` 已登记）；备份位于 `<BACKUP_DIR>`；**待上传 B 站后回填链接**
 - [x] GitHub 公开仓库已建并推送（`main` 分支，连续 commit 记录从 12/10 起；remote：`https://github.com/rosaliehhh666-del/easyeda-eco-agent`）
 
 > 本表随 commit 更新，与 `docs/05-里程碑.md` 同步。
