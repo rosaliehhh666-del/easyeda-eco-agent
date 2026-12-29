@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-29T03:47:03+00:00",
+  "generatedAt": "2026-12-29T07:56:18+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "unitTests": {
     "discovered": 362,
@@ -19,23 +19,23 @@
     "source": ".eir_tmp/selftest-transaction-netdiff-20261225-baseline.json"
   },
   "matrix": {
-    "commit": "db09c6e99ac1c8e75186a3ed6f17b566b13c409f",
+    "commit": "bdbe6f8e40dccea63a2b9577fb0d45a66b1a7de0",
     "state": "PASS",
     "workingTreeDirty": false,
     "baselineMet": true,
     "bonusMet": false,
     "providersPassed": [
-      "kimi-k3.1-pro"
+      "glm-5.3-flash"
     ],
     "cells": [
       {
         "case": "T3-power-resupply-explicit",
-        "provider": "kimi-k3.1-pro",
+        "provider": "glm-5.3-flash",
         "state": "PASSED",
         "passed": true,
         "rounds": 1,
-        "totalDurationMs": 274174,
-        "aiPlanDurationMs": 112393
+        "totalDurationMs": 373626,
+        "aiPlanDurationMs": 87428
       }
     ]
   },
@@ -323,6 +323,43 @@
             "code": null,
             "rounds": 1,
             "totalDurationMs": 274174,
+            "bomExpected": {
+              "add": 0,
+              "remove": 4,
+              "replace": 0
+            },
+            "bomActual": {
+              "add": 0,
+              "remove": 4,
+              "replace": 0
+            },
+            "roundsDetail": [
+              {
+                "round": 1,
+                "outcome": "COMMITTED",
+                "errorCode": null,
+                "failedAssertions": []
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "commit": "bdbe6f8e40dccea63a2b9577fb0d45a66b1a7de0",
+        "workingTreeDirty": false,
+        "state": "PASS",
+        "timeoutSec": 300,
+        "matrixJsonSha256": "B181193F3521E2F10AD3E2E8BEDA2DDE6BA7E676F12032978E5B5E1A7EAD4182",
+        "source": ".eir_tmp/matrix-t3-explicit-glm-20261229-r2/matrix.json",
+        "cells": [
+          {
+            "case": "T3-power-resupply-explicit",
+            "provider": "glm-5.3-flash",
+            "state": "PASSED",
+            "passed": true,
+            "code": null,
+            "rounds": 1,
+            "totalDurationMs": 373626,
             "bomExpected": {
               "add": 0,
               "remove": 4,

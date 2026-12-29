@@ -298,15 +298,17 @@ def _collect_t3_explicit_control() -> dict[str, Any] | None:
             "roundsDetail": rounds_detail,
         })
     reruns: list[dict[str, Any]] = []
-    kimi_rerun_path = TMP / "matrix-t3-explicit-kimi-20261229" / "matrix.json"
-    kimi_doc = _load_json(kimi_rerun_path)
-    if kimi_doc:
-        k_sha = hashlib.sha256(kimi_rerun_path.read_bytes()).hexdigest().upper()
-        k_cells = []
-        for cell in kimi_doc.get("cells") or []:
+    for rerun_dir in ("matrix-t3-explicit-kimi-20261229", "matrix-t3-explicit-glm-20261229-r2"):
+        rerun_path = TMP / rerun_dir / "matrix.json"
+        r_doc = _load_json(rerun_path)
+        if not r_doc:
+            continue
+        r_sha = hashlib.sha256(rerun_path.read_bytes()).hexdigest().upper()
+        r_cells = []
+        for cell in r_doc.get("cells") or []:
             checks = {ck.get("name"): ck for ck in ((cell.get("judgement") or {}).get("checks") or []) if isinstance(ck, dict)}
             bom_ck = checks.get("bomDelta") or {}
-            k_cells.append({
+            r_cells.append({
                 "case": cell.get("case"),
                 "provider": cell.get("provider"),
                 "state": cell.get("state"),
@@ -328,13 +330,13 @@ def _collect_t3_explicit_control() -> dict[str, Any] | None:
                 ],
             })
         reruns.append({
-            "commit": kimi_doc.get("commit"),
-            "workingTreeDirty": kimi_doc.get("workingTreeDirty"),
-            "state": kimi_doc.get("state"),
+            "commit": r_doc.get("commit"),
+            "workingTreeDirty": r_doc.get("workingTreeDirty"),
+            "state": r_doc.get("state"),
             "timeoutSec": 300,
-            "matrixJsonSha256": k_sha,
-            "source": kimi_rerun_path.relative_to(ROOT).as_posix(),
-            "cells": k_cells,
+            "matrixJsonSha256": r_sha,
+            "source": rerun_path.relative_to(ROOT).as_posix(),
+            "cells": r_cells,
         })
     return {
         "commit": doc.get("commit"),
