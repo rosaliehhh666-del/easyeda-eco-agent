@@ -100,14 +100,36 @@
     }
   ],
   "bundle": {
-    "file": "easyeda-eco-agent-submission-20261225-71ef292.bundle",
-    "size_bytes": 806250,
-    "sha256": "56AC6E1276018D1EAA62B2069A267227637A6B49A93B9C3AE8E94C0E43BBE850",
+    "file": "easyeda-eco-agent-submission-20261229-557f22e.bundle",
+    "size_bytes": 910871,
+    "sha256": "76DFD47A63B20E54DFCC139D645B2CFD9F46B820AD403CE5E097C80201B8675C",
     "verified": true,
-    "commit": "71ef29251b4d12c60572b77c2e09f887d1556064",
-    "status": "historical",
-    "note": "This archived bundle does not contain submission_commit; create and verify a new bundle before final submission."
+    "commit": "557f22e6f39ee052b73cc6c4dc2973405015258f",
+    "status": "candidate",
+    "refs": [
+      "refs/heads/main",
+      "refs/tags/submission-ready-20261223",
+      "refs/tags/submission-ready-20261223-final",
+      "refs/tags/submission-ready-20261223-r2"
+    ],
+    "note": "Clean candidate bundle verified via git bundle verify and clean clone. Historical 71ef292 and 9f6a41b r2 bundles remain untouched. Final release bundle/tag waits for P0 video URLs and submission URL."
   },
+  "historical_bundles": [
+    {
+      "file": "easyeda-eco-agent-submission-20261225-71ef292.bundle",
+      "size_bytes": 806250,
+      "sha256": "56AC6E1276018D1EAA62B2069A267227637A6B49A93B9C3AE8E94C0E43BBE850",
+      "commit": "71ef29251b4d12c60572b77c2e09f887d1556064",
+      "status": "historical"
+    },
+    {
+      "file": "easyeda-eco-agent-submission-20261223-r2.bundle",
+      "size_bytes": 766631,
+      "sha256": "C9C5CA14376AACCFCF1323756A6E302EC80DE5536B7AEBFE14543E6A289FE636",
+      "commit": "9f6a41bd2b739f851bb67d22dbaa59cab13477fe",
+      "status": "historical"
+    }
+  ],
   "final_tag": null,
   "public_submission_url": null
 }
