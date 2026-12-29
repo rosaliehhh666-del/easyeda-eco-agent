@@ -763,8 +763,8 @@ def main() -> int:
           <tr>
             <td>BMS（6 页 4 层 · BQ7693 页，隔离副本）</td>
             <td>只读泛化校验 + <code>change-review</code>（API-51）</td>
-            <td><span class="badge warn">待复核 (2 组候选)</span></td>
-            <td>59 器件 / 54 网络；<code>intent lint</code> 0/0、<code>intent run</code> 159/159 PASS；23.2 ms 检出 2 组候选不一致（<code>0805W8F2002T5E</code>×23、<code>FN21F104Z500PAG</code>×17，待人工/权威资料复核）</td>
+            <td><span class="badge pass">已确认不一致 (40 颗)</span></td>
+            <td>59 器件 / 54 网络；<code>intent lint</code> 0/0、<code>intent run</code> 159/159 PASS；23.2 ms 检出 2 组不一致（<code>0805W8F2002T5E</code>×23、<code>FN21F104Z500PAG</code>×17），所有者确认贴片 R/C 应为 <code>0603</code> 而工程均为 <code>0805</code>（<code>R52 DNP~120R</code> 待另确认）</td>
           </tr>
         </tbody>
       </table>
