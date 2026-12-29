@@ -477,6 +477,68 @@ class ChangeReviewConsistencyAndCliTest(unittest.TestCase):
                 )
             self.assertEqual(rc, 2)
 
+    def test_footprint_normalization_matches_standard_easyeda_labels_and_rejects_placeholders(self):
+        mod = _load_change_review_module()
+        snap = {
+            "schema": "snapshot/v1",
+            "components": [
+                {"ref": "R1", "footprintName": "0603", "value": "10k"},
+                {"ref": "U1", "footprintName": "SOT-223", "value": "AMS1117"},
+                {"ref": "BZ1", "footprintName": "SMD", "value": "Buzzer"},
+                {"ref": "J1", "footprintName": "-", "value": "Type-C"},
+            ],
+        }
+        bom = (
+            "Designator,Value,Footprint,Manufacturer Part,Supplier Part\n"
+            "R1,10k,R0603,,\n"
+            "U1,AMS1117,SOT-223-3_L6.5-W3.4-P2.30-LS7.0-BR,,\n"
+            "BZ1,Buzzer,BUZ-SMD_4P-L8.5-W8.5-TL,,\n"
+            "J1,Type-C,USB-SMD_KH-TYPE-C-2P,,\n"
+        )
+        exact = mod._bom_review(snap, bom, ["footprint"], normalize_footprint=False)
+        self.assertEqual(exact["state"], "FAIL")
+        self.assertEqual(exact["footprint_mode"], "exact")
+        self.assertEqual(len(exact["mismatches"]), 4)
+
+        norm = mod._bom_review(snap, bom, ["footprint"], normalize_footprint=True)
+        self.assertEqual(norm["state"], "FAIL")
+        self.assertEqual(norm["footprint_mode"], "normalized")
+        # Only generic placeholders ('SMD', '-') remain mismatched
+        self.assertEqual(
+            [m["ref"] for m in norm["mismatches"]], ["BZ1", "J1"]
+        )
+        self.assertEqual(
+            [(m["ref"], m["match_mode"]) for m in norm["normalized_matches"]],
+            [("R1", "normalized"), ("U1", "normalized")],
+        )
+
+    def test_footprint_alias_map_passes_and_records_match_mode(self):
+        mod = _load_change_review_module()
+        snap = {
+            "schema": "snapshot/v1",
+            "components": [
+                {"ref": "R1", "footprintName": "0603", "value": "10k"},
+                {"ref": "BZ1", "footprintName": "SMD", "value": "Buzzer"},
+            ],
+        }
+        bom = (
+            "Designator,Value,Footprint,Manufacturer Part,Supplier Part\n"
+            "R1,10k,R0603,,\n"
+            "BZ1,Buzzer,BUZ-SMD_4P-L8.5-W8.5-TL,,\n"
+        )
+        res = mod._bom_review(
+            snap,
+            bom,
+            ["footprint"],
+            normalize_footprint=True,
+            footprint_aliases={"SMD": "BUZ-SMD_4P-L8.5-W8.5-TL"},
+        )
+        self.assertEqual(res["state"], "PASS")
+        self.assertEqual(
+            [(m["ref"], m["match_mode"]) for m in res["normalized_matches"]],
+            [("BZ1", "alias"), ("R1", "normalized")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

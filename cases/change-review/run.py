@@ -8,6 +8,7 @@ import hashlib
 import html
 import io
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -115,8 +116,50 @@ def _field_changes(
     return changes
 
 
+_GENERIC_FOOTPRINT_LABELS = {"", "-", "--", "SMD", "THT", "DIP", "插件", "贴片"}
+
+
+def _footprints_match(
+    snapshot_val: Any,
+    bom_val: Any,
+    *,
+    normalize: bool = False,
+    aliases: dict[str, str] | None = None,
+) -> tuple[bool, str | None]:
+    """Return (matched, mode) where mode is 'exact', 'alias', 'normalized', or None."""
+    s = "" if snapshot_val is None else str(snapshot_val).strip()
+    b = "" if bom_val is None else str(bom_val).strip()
+    if s == b:
+        return True, "exact"
+    if not normalize:
+        return False, None
+    s_up, b_up = s.upper(), b.upper()
+    if aliases:
+        mapped = aliases.get(s)
+        if mapped is None:
+            mapped = aliases.get(s_up)
+        if mapped is not None and str(mapped).strip().upper() == b_up:
+            return True, "alias"
+    if s_up in _GENERIC_FOOTPRINT_LABELS or not b_up:
+        return False, None
+    if s_up == b_up:
+        return True, "normalized"
+    if re.fullmatch(r"\d{4}", s_up) and re.fullmatch(
+        rf"(?:R|C|L|D|FB|LED|F|RN)?[_-]?{re.escape(s_up)}", b_up
+    ):
+        return True, "normalized"
+    if len(s_up) >= 4 and re.match(rf"^{re.escape(s_up)}(?:[-_][A-Z0-9.]+)+$", b_up):
+        return True, "normalized"
+    return False, None
+
+
 def _bom_review(
-    snapshot: dict[str, Any], bom_text: str, expected_fields: list[str]
+    snapshot: dict[str, Any],
+    bom_text: str,
+    expected_fields: list[str],
+    *,
+    normalize_footprint: bool = False,
+    footprint_aliases: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     rows = parse_bom_csv(bom_text)
     components = _component_map(snapshot)
@@ -131,6 +174,7 @@ def _bom_review(
     missing_refs = sorted(set(components) - set(bom_components))
     extra_refs = sorted(set(bom_components) - set(components))
     mismatches: list[dict[str, Any]] = []
+    normalized_matches: list[dict[str, Any]] = []
     for ref in sorted(set(components) & set(bom_components)):
         component = components[ref]
         bom_row = bom_components[ref]
@@ -140,28 +184,52 @@ def _bom_review(
             if field == "footprint":
                 snapshot_value = snapshot_value or component.get("footprint")
             bom_value = bom_row.get(field)
-            if ("" if snapshot_value is None else str(snapshot_value).strip()) != (
+            if field == "footprint":
+                matched, mode = _footprints_match(
+                    snapshot_value,
+                    bom_value,
+                    normalize=normalize_footprint,
+                    aliases=footprint_aliases,
+                )
+                if matched:
+                    if mode in ("alias", "normalized"):
+                        normalized_matches.append(
+                            {
+                                "ref": ref,
+                                "field": field,
+                                "snapshot": snapshot_value,
+                                "bom": bom_value,
+                                "match_mode": mode,
+                            }
+                        )
+                    continue
+            elif ("" if snapshot_value is None else str(snapshot_value).strip()) == (
                 "" if bom_value is None else str(bom_value).strip()
             ):
-                mismatches.append(
-                    {
-                        "ref": ref,
-                        "field": field,
-                        "snapshot": snapshot_value,
-                        "bom": bom_value,
-                    }
-                )
+                continue
+            mismatches.append(
+                {
+                    "ref": ref,
+                    "field": field,
+                    "snapshot": snapshot_value,
+                    "bom": bom_value,
+                }
+            )
 
-    return {
+    result: dict[str, Any] = {
         "state": "PASS"
         if not (missing_refs or extra_refs or duplicate_refs or mismatches)
         else "FAIL",
         "fields_checked": expected_fields,
+        "footprint_mode": "normalized" if normalize_footprint else "exact",
         "missing_refs": missing_refs,
         "extra_refs": extra_refs,
         "duplicate_refs": sorted(set(duplicate_refs)),
         "mismatches": mismatches,
     }
+    if normalized_matches:
+        result["normalized_matches"] = normalized_matches
+    return result
 
 
 def _consistency_review(
@@ -382,6 +450,9 @@ def review_snapshots(
     after: dict[str, Any],
     expected: dict[str, Any],
     bom_text: str | None = None,
+    *,
+    normalize_footprint: bool = False,
+    footprint_aliases: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     for name, snapshot in (("before", before), ("after", after)):
         if snapshot.get("schema") != "snapshot/v1":
@@ -504,7 +575,22 @@ def review_snapshots(
     elif bom_text is None:
         bom_result = {"state": "SKIP", "reason": "no external BOM supplied"}
     else:
-        bom_result = _bom_review(after, bom_text, bom_fields)
+        effective_norm = normalize_footprint or (
+            str(expected.get("bom_footprint_mode", "")).strip().lower() == "normalized"
+        )
+        effective_aliases: dict[str, str] = {}
+        yaml_aliases = expected.get("bom_footprint_aliases")
+        if isinstance(yaml_aliases, dict):
+            effective_aliases.update({str(k): str(v) for k, v in yaml_aliases.items()})
+        if footprint_aliases:
+            effective_aliases.update({str(k): str(v) for k, v in footprint_aliases.items()})
+        bom_result = _bom_review(
+            after,
+            bom_text,
+            bom_fields,
+            normalize_footprint=effective_norm,
+            footprint_aliases=effective_aliases or None,
+        )
 
     consistency_result = _consistency_review(after, expected.get("consistency_rules"))
     consistency_failures = sum(
@@ -1099,6 +1185,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected", required=True, type=Path, help="version-1 expected changes YAML")
     parser.add_argument("--bom", type=Path, help="optional external BOM CSV/TSV")
     parser.add_argument("--auto-bom", action="store_true", help="export BOM live from --after-project")
+    parser.add_argument(
+        "--normalize-footprint",
+        action="store_true",
+        help="allow conservative EasyEDA short-label to BOM package-name matching (logged transparently)",
+    )
+    parser.add_argument(
+        "--footprint-aliases",
+        type=Path,
+        help="optional YAML/JSON mapping of snapshot footprintName -> BOM footprint name (implies --normalize-footprint)",
+    )
     parser.add_argument("--exe", default=None, help="optional path to lceda-pro executable")
     parser.add_argument("--out", required=True, type=Path, help="separate report output directory")
     args = parser.parse_args(argv)
@@ -1207,8 +1303,22 @@ def main(argv: list[str] | None = None) -> int:
         if not isinstance(expected_doc, dict):
             raise ValueError("expected changes YAML must contain a mapping")
 
+        aliases: dict[str, str] | None = None
+        if args.footprint_aliases is not None:
+            raw_aliases = yaml.safe_load(args.footprint_aliases.read_text(encoding="utf-8")) or {}
+            if not isinstance(raw_aliases, dict):
+                raise ValueError("--footprint-aliases must contain a mapping")
+            aliases = {str(k): str(v) for k, v in raw_aliases.items()}
+
         t0 = time.perf_counter()
-        report = review_snapshots(before, after, expected_doc, bom_text)
+        report = review_snapshots(
+            before,
+            after,
+            expected_doc,
+            bom_text,
+            normalize_footprint=bool(args.normalize_footprint or aliases),
+            footprint_aliases=aliases,
+        )
         timings_ms["review"] = round((time.perf_counter() - t0) * 1000.0, 1)
 
         input_hashes = {label: _sha256(path) for label, path in named_paths.items()}

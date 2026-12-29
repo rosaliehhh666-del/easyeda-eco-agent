@@ -30,7 +30,7 @@
 无需 API Key、无需安装或启动嘉立创EDA Pro，在仓库根目录直接执行：
 
 ```powershell
-# 1) 全量单元测试（362 passed）
+# 1) 全量单元测试（364 passed）
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 
 # 2) 只读 ECO 复核原型演示：检出跨页漏改 C_SENSOR
@@ -44,7 +44,7 @@
 Start-Process docs\dashboard.html
 ```
 
-（Linux/macOS 可用 `uv run python` 替换 `.\.venv\Scripts\python.exe`，用 `open`/`xdg-open` 打开 `docs/dashboard.html`。）
+（一键脚本：Windows 运行 `powershell -ExecutionPolicy Bypass -File .\scripts\judge_demo.ps1`，Linux/macOS 运行 `bash scripts/judge_demo.sh`。）
 
 ## 三组真实消融对照
 
