@@ -1,7 +1,7 @@
 # easyeda-eco-agent
 
 [![CI](https://github.com/rosaliehhh666-del/easyeda-eco-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/rosaliehhh666-del/easyeda-eco-agent/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
 > **Delta · 原理图增量改版 Agent** —— 在已有原理图上按显式约束提出最小改动、校验并留证；失败可回滚，全程可离线重放。
 
