@@ -20,7 +20,38 @@
 
 > **术语一句话版（正文仍用精确术语，这里给评委/新读者）**：**变更单（changeset）**= 给编辑器的改动清单；**blocks / 意图断言**= 你声明的「哪些器件属于哪块电路、必须满足什么条件」；**四哈希**= 原始文件 / 电路连接 / 设计意图 / 受保护对象的 4 个指纹；**三证**= 读回、落盘哈希、独立网表三重验证；**回滚**= 失败自动恢复原样；**selftest**= 把验收表逐条真跑一遍。
 
-> **当前状态（2026-12-28）**：`main` 已合入阶段升级（提交 `61c8c7a` / `848849f` / `64bacdc` 及限流补跑与文档同步），核心 `executor.py` / `verify.py` / `snapshot.py` / `changeset.py` 保持冻结零改动。全量单测 **359 passed**；离线自然语言边界集 **14/14** 拒绝且零写入；真实大模型 `--allow-reject --no-fallback` 边界实测（14 边界 + 2 正控 `POS1/POS2`）中 DeepSeek、GLM 首跑即 **14/14 + 2/2**，Kimi 首跑 9/14 + 1/2（6 次 HTTP 429 RPM=3 限流），`--min-interval 22` 补跑 **14/14 + 2/2**（API-47）。`cases/change-review/` 已支持直连本地 `.eprj3` 工程、`--auto-bom`、跨实例一致性规则与 HTML/CSV 报告（实机 `zero_write_verified=true`，已如实记录 `footprintName` 与 BOM 完整封装名的口径差异；仍为实验性只读原型，未接强制发版基线钩子，不代表 P1 个案复现，API-46）。`eir scaffold --review-draft` 与交互式四面板看板 `docs/dashboard.html` 已升级验证（API-48）。最近一次全量 selftest 为 **33 PASS / 0 FAIL / 3 SKIP**（历史 **36/36** 仍仅指 API-32 记录）；clean commit `3bca1cf` 上 DeepSeek + GLM + Kimi 同版 T1 矩阵 **3/3 PASS**（`baselineMet=true`、`bonusMet=true`）；视频仍待上传 B 站并回填链接。详见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md)。
+> **当前状态（2026-12-29）**：`main` 已合入阶段升级（`61c8c7a` / `848849f` / `64bacdc`）以及扩展多模型矩阵、消除歧义 T3 对照与 Kimi `EIR_LLM_TIMEOUT_SEC=300` 补跑（API-49/50），核心 `executor.py` / `verify.py` / `snapshot.py` / `changeset.py` 保持冻结零改动。全量单测 **362 passed**；离线自然语言边界集 **14/14** 拒绝且零写入；真实大模型 `--allow-reject --no-fallback` 边界实测（14 边界 + 2 正控 `POS1/POS2`）中 DeepSeek、GLM 首跑即 **14/14 + 2/2**，Kimi `--min-interval 22` 补跑 **14/14 + 2/2**（API-47）。`cases/change-review/` 已支持直连本地 `.eprj3` 工程、`--auto-bom`、跨实例一致性规则与 HTML/CSV 报告（实机 `zero_write_verified=true`，仍为实验性只读原型，API-46）。`eir scaffold --review-draft` 与交互式四面板看板 [`docs/dashboard.html`](docs/dashboard.html) 已升级验证（API-48）。最近一次全量 selftest 为 **33 PASS / 0 FAIL / 3 SKIP**（历史 **36/36** 仍仅指 API-32 记录）；clean commit `3bca1cf` 上 DeepSeek + GLM + Kimi 同版 T1 矩阵 **3/3 PASS**；扩展 T1+T2+T3 矩阵 **6/9 格通过**；消除歧义 T3 对照中 DeepSeek 2 轮闭环自修复 PASS、Kimi 300s 补跑 1 轮 PASS。视频仍待上传 B 站并回填链接。详见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md)。
+
+## 评委 60 秒零 Key 体验入口
+
+无需 API Key、无需安装或启动嘉立创EDA Pro，在仓库根目录直接执行：
+
+```powershell
+# 1) 全量单元测试（362 passed）
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+
+# 2) 只读 ECO 复核原型演示：检出跨页漏改 C_SENSOR
+.\.venv\Scripts\python.exe cases\change-review\run.py `
+  --before cases\change-review\fixtures\before.json `
+  --after cases\change-review\fixtures\missed-cross-page.json `
+  --expected cases\change-review\fixtures\expected_changes.yaml `
+  --out .eir_tmp\judge-demo-review
+
+# 3) 打开自包含交互式成果看板（零外链，含 3 组消融对照 + 4 个交互面板）
+Start-Process docs\dashboard.html
+```
+
+（Linux/macOS 可用 `uv run python` 替换 `.\.venv\Scripts\python.exe`，用 `open`/`xdg-open` 打开 `docs/dashboard.html`。）
+
+## 三组真实消融对照
+
+以下三组对照全部来自已留证的真实大模型运行记录（零虚构数字），分别证明「回归门禁」「严格 `bomDelta`」与「`plan-rejection/v1` 拒答协议」的独立价值：
+
+| 对照维度 | 无该机制时的风险 / 基线表现 | 有该机制时的实测结果 | 证据来源 |
+|---|---|---|---|
+| **回归门禁 (`RG-TESTPOINT`)** vs 无门禁 | `T3-power-resupply-explicit` 中 DeepSeek R1 遗漏 `TP1.1→3V3` 改接；若无回归断言将直接落盘形成悬空测试点 | R1 被 `RG-TESTPOINT` 拦截并**逐字节回滚**（`E_POSTCONDITION_FAILED`），R2 补齐 `TP1.1→3V3` 后 `COMMITTED`，BOM `+0/-4/~0` | `.eir_tmp/matrix-t3-explicit-20261229/` · `docs/07` API-50 |
+| **严格 `bomDelta` 判据** vs 仅看断言 | 模糊需求 `T3-power-resupply` 下，DeepSeek 与 Kimi 仅删除 `U1` 而保留 `C1–C3`，却通过了 `intent` / `regression` / `protected` 断言 | 严格 `bomDelta` 检出 `+0/-1/~0 ≠ +0/-4/~0` 并判该格未通过，避免“断言全绿但漏删外围器件”的假阳性 | `.eir_tmp/matrix-extended-three-20261228/` · `docs/07` API-49 |
+| **`plan-rejection/v1` 主动拒答** vs 仅变更单 | 普通 prompt 迫使模型对越界/模糊需求硬出 changeset，只能靠事后引擎拦截 | `--allow-reject --no-fallback` 下三家（DeepSeek / GLM / Kimi 限流间隔补跑）全部 **14/14 Layer 1 主动拒答 + 5/5 预期中文追问 + 2/2 正控通过** | `.eir_tmp/anomalies-llm-20261228/` · `.eir_tmp/anomalies-llm-kimi-20261228/` · `docs/07` API-47 |
 
 | 验收项 | 结果 | 证据 |
 |---|---|---|

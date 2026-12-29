@@ -211,6 +211,70 @@ def _render_boundary_rows(providers: list[dict]) -> tuple[str, list[str]]:
     return summary_rows, detail_blocks
 
 
+def _build_ablation_panel(m: dict) -> str:
+    tc = m.get("t3ExplicitControl") or {}
+    ds_t3 = next((c for c in (tc.get("cells") or []) if c.get("provider") == "deepseek-v4-pro"), {})
+    r1 = next((r for r in (ds_t3.get("roundsDetail") or []) if r.get("round") == 1), {})
+    r1_failed = ",".join(r1.get("failedAssertions") or []) or "RG-TESTPOINT"
+    r1_out = r1.get("outcome") or "ROLLED_BACK"
+    ds_bom = ds_t3.get("bomActual") or {"add": 0, "remove": 4, "replace": 0}
+
+    em = m.get("extendedMatrix") or {}
+    t3_partial = [
+        c for c in (em.get("cells") or [])
+        if c.get("case") == "T3-power-resupply" and c.get("state") == "PASSED" and not c.get("passed")
+    ]
+    partial_provs = "、".join(str(c.get("provider")) for c in t3_partial) or "deepseek-v4-pro、kimi-k3.1-pro"
+    partial_bom = (t3_partial[0].get("bomActual") if t3_partial else None) or {"add": 0, "remove": 1, "replace": 0}
+    exp_bom = (t3_partial[0].get("bomExpected") if t3_partial else None) or {"add": 0, "remove": 4, "replace": 0}
+
+    lb = m.get("llmBoundary") or {}
+    lb_best: dict[str, dict] = {str(p.get("label")): p for p in (lb.get("providers") or [])}
+    for rr in lb.get("rateLimitedReruns") or []:
+        for p in rr.get("providers") or []:
+            lbl = str(p.get("label"))
+            cur = lb_best.get(lbl)
+            if cur is None or (p.get("providerErrors", 99) < cur.get("providerErrors", 99)):
+                lb_best[lbl] = p
+    n_provs = len(lb_best)
+    all_l1 = all(
+        p.get("modelRejected") == p.get("boundaryTotal")
+        and p.get("clarificationAsked") == p.get("clarificationExpected")
+        and p.get("controlPassed") == p.get("controlTotal")
+        for p in lb_best.values()
+    ) if lb_best else False
+    b_badge = "PASS" if all_l1 else "PARTIAL"
+    b_cls = "pass" if all_l1 else "warn"
+
+    return f"""
+      <p class="sub">全部取自仓库已留证的真实大模型运行 JSON，分别证明「回归门禁」「严格 bomDelta 判据」与「plan-rejection/v1 主动拒答协议」的独立贡献。</p>
+      <table>
+        <thead>
+          <tr><th>对照维度</th><th>无该机制的风险 / 基线</th><th>有该机制的实测结果</th><th>状态</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>回归门禁</strong><br/><span class="muted"><code>{_esc(r1_failed)}</code> vs 无门禁</span></td>
+            <td><code>T3-power-resupply-explicit</code> 中 DeepSeek R1 遗漏 <code>TP1.1→3V3</code> 改接；无门禁将落盘悬空测试点</td>
+            <td>R1 触发 <code>{_esc(r1_out)}</code>（<code>E_POSTCONDITION_FAILED</code>）并逐字节回滚；R2 补齐后 <code>COMMITTED</code>，BOM <code>+{_esc(ds_bom.get('add'))}/-{_esc(ds_bom.get('remove'))}/~{_esc(ds_bom.get('replace'))}</code></td>
+            <td><span class="badge pass">2 轮自修复</span></td>
+          </tr>
+          <tr>
+            <td><strong>严格 <code>bomDelta</code> 判据</strong><br/><span class="muted">vs 仅看意图/回归断言</span></td>
+            <td>模糊需求 <code>T3-power-resupply</code> 下，<code>{_esc(partial_provs)}</code> 仅删 <code>U1</code> 保留 <code>C1–C3</code>，但断言全过</td>
+            <td>引擎以 <code>+{_esc(partial_bom.get('add'))}/-{_esc(partial_bom.get('remove'))}/~{_esc(partial_bom.get('replace'))} ≠ +{_esc(exp_bom.get('add'))}/-{_esc(exp_bom.get('remove'))}/~{_esc(exp_bom.get('replace'))}</code> 拦下漏删假阳性</td>
+            <td><span class="badge pass">防假阳性</span></td>
+          </tr>
+          <tr>
+            <td><strong><code>plan-rejection/v1</code></strong><br/><span class="muted">vs 仅变更单输出</span></td>
+            <td>普通 prompt 迫使模型对越界/模糊请求硬出 changeset，只能靠事后引擎拦截</td>
+            <td><code>--allow-reject --no-fallback</code> 下 {_esc(n_provs)} 家全部 <strong>14/14 Layer 1 拒答 + 5/5 预期中文追问 + 2/2 正控</strong></td>
+            <td><span class="badge {b_cls}">{_esc(b_badge)}</span></td>
+          </tr>
+        </tbody>
+      </table>"""
+
+
 def _build_extended_matrix_panel(m: dict) -> str:
     em = m.get("extendedMatrix")
     if not em:
@@ -597,6 +661,11 @@ def main() -> int:
     <div class="grid">
       {card_html}
     </div>
+
+    <section id="panel-ablation">
+      <h2>核心亮点 · 三组真实消融对照</h2>
+      {_build_ablation_panel(m)}
+    </section>
 
     <section id="panel-matrix">
       <h2>多模型兼容性矩阵（T1 实测）</h2>

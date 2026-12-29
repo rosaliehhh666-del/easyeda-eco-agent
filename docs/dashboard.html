@@ -139,7 +139,7 @@
   <div class="wrap">
     <header>
       <h1>Delta · 原理图增量改版 Agent</h1>
-      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-29 03:47 UTC（全部取自实测 JSON，零外部依赖）</p>
+      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-29 03:57 UTC（全部取自实测 JSON，零外部依赖）</p>
     </header>
 
     <div class="grid">
@@ -198,6 +198,37 @@
           <div class="card-note">BOM 非预期变更：0</div>
         </a>
     </div>
+
+    <section id="panel-ablation">
+      <h2>核心亮点 · 三组真实消融对照</h2>
+      
+      <p class="sub">全部取自仓库已留证的真实大模型运行 JSON，分别证明「回归门禁」「严格 bomDelta 判据」与「plan-rejection/v1 主动拒答协议」的独立贡献。</p>
+      <table>
+        <thead>
+          <tr><th>对照维度</th><th>无该机制的风险 / 基线</th><th>有该机制的实测结果</th><th>状态</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>回归门禁</strong><br/><span class="muted"><code>RG-TESTPOINT</code> vs 无门禁</span></td>
+            <td><code>T3-power-resupply-explicit</code> 中 DeepSeek R1 遗漏 <code>TP1.1→3V3</code> 改接；无门禁将落盘悬空测试点</td>
+            <td>R1 触发 <code>ROLLED_BACK</code>（<code>E_POSTCONDITION_FAILED</code>）并逐字节回滚；R2 补齐后 <code>COMMITTED</code>，BOM <code>+0/-4/~0</code></td>
+            <td><span class="badge pass">2 轮自修复</span></td>
+          </tr>
+          <tr>
+            <td><strong>严格 <code>bomDelta</code> 判据</strong><br/><span class="muted">vs 仅看意图/回归断言</span></td>
+            <td>模糊需求 <code>T3-power-resupply</code> 下，<code>deepseek-v4-pro、kimi-k3.1-pro</code> 仅删 <code>U1</code> 保留 <code>C1–C3</code>，但断言全过</td>
+            <td>引擎以 <code>+0/-1/~0 ≠ +0/-4/~0</code> 拦下漏删假阳性</td>
+            <td><span class="badge pass">防假阳性</span></td>
+          </tr>
+          <tr>
+            <td><strong><code>plan-rejection/v1</code></strong><br/><span class="muted">vs 仅变更单输出</span></td>
+            <td>普通 prompt 迫使模型对越界/模糊请求硬出 changeset，只能靠事后引擎拦截</td>
+            <td><code>--allow-reject --no-fallback</code> 下 3 家全部 <strong>14/14 Layer 1 拒答 + 5/5 预期中文追问 + 2/2 正控</strong></td>
+            <td><span class="badge pass">PASS</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
 
     <section id="panel-matrix">
       <h2>多模型兼容性矩阵（T1 实测）</h2>
