@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package
+        run: python -m pip install --upgrade pip && pip install -e .
+
+      - name: Run unit test suite
+        run: python -m unittest discover -s tests
+
+      - name: Check relative documentation links
+        run: |
+          python - <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(".")
+          files = [root / "README.md"] + sorted((root / "docs").glob("*.md"))
+          link_re = re.compile(r"\]\((?!https?://|mailto:|#)([^)#]+)(?:#[^)]+)?\)")
+          missing = []
+          total = 0
+          for f in files:
+              text = f.read_text(encoding="utf-8")
+              for m in link_re.finditer(text):
+                  rel = m.group(1)
+                  total += 1
+                  if not (f.parent / rel).resolve().exists():
+                      missing.append((str(f), rel))
+          print(f"Relative links checked: {total}, missing: {len(missing)}")
+          for src, rel in missing:
+              print(f"MISSING: {src} -> {rel}", file=sys.stderr)
+          sys.exit(1 if missing else 0)
+          PY
+
+      - name: Scan tracked files for accidental secrets
+        run: |
+          python - <<'PY'
+          import pathlib, re, subprocess, sys
+          pats = [
+              re.compile(r"\bsk-[A-Za-z0-9]{16,}"),
+              re.compile(r"\borg-[A-Za-z0-9]{16,}"),
+              re.compile(r"\bproj-[A-Za-z0-9]{16,}"),
+              re.compile(r"\bak-[A-Za-z0-9]{16,}"),
+          ]
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          hits = []
+          for path in tracked:
+              p = pathlib.Path(path)
+              if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".mp4", ".zip", ".bundle", ".webp", ".woff2"}:
+                  continue
+              try:
+                  text = p.read_text(encoding="utf-8")
+              except Exception:
+                  continue
+              for i, line in enumerate(text.splitlines(), 1):
+                  for pat in pats:
+                      if pat.search(line):
+                          hits.append((path, i, pat.pattern))
+          print(f"Secret scan files checked: {len(tracked)}, hits: {len(hits)}")
+          for h in hits:
+              print(f"HIT: {h[0]}:{h[1]} ({h[2]})", file=sys.stderr)
+          sys.exit(1 if hits else 0)
+          PY
+
+      - name: Zero-key change-review smoke check
+        run: |
+          python - <<'PY'
+          import subprocess, sys, tempfile, pathlib
+          with tempfile.TemporaryDirectory() as td:
+              out = pathlib.Path(td) / "review"
+              res = subprocess.run([
+                  sys.executable, "cases/change-review/run.py",
+                  "--before", "cases/change-review/fixtures/before.json",
+                  "--after", "cases/change-review/fixtures/missed-cross-page.json",
+                  "--expected", "cases/change-review/fixtures/expected_changes.yaml",
+                  "--out", str(out),
+              ], capture_output=True, text=True)
+              report = (out / "report.md").read_text(encoding="utf-8")
+              assert res.returncode != 0, "Expected FAIL exit code for missed cross-page omission"
+              assert "C_SENSOR" in report, "Expected C_SENSOR in report.md"
+              print("change-review zero-key smoke OK (detected missed C_SENSOR)")
+          PY

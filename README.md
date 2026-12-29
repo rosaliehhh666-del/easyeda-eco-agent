@@ -1,5 +1,8 @@
 # easyeda-eco-agent
 
+[![CI](https://github.com/rosaliehhh666-del/easyeda-eco-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/rosaliehhh666-del/easyeda-eco-agent/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
 > **Delta · 原理图增量改版 Agent** —— 在已有原理图上按显式约束提出最小改动、校验并留证；失败可回滚，全程可离线重放。
 
 `#嘉立创EDA AI生态热身赛`
@@ -89,27 +92,17 @@ Delta 只能判定已有规则能表达的约束；它不独立证明电气等�
 
 ## 核心机制：`changeset/v1` 闭环收敛
 
-```
-需求（已有本地 .eprj3 工程 + blocks.yaml）
- │
- ▼
-⓪ eir doctor ──▶ capabilities.json（三态；critical 缺失 → BLOCKED，退出码 2）
- │
- ▼
-① eir snapshot ─▶ 快照 + 四哈希（raw / semantic / intent / protected）
- │                  网络身份 = 引脚端点集合哈希（网络名不参与）
- ▼
-② eir plan ────▶ changeset.vN.json（baseline 四哈希 / preconditions /
- │                  operations ≤ 7 种 / protectedObjects / blockUpdates / postconditions）
- ▼
-③ eir apply ───▶ 前置条件 → 备份清单 → 逐条写入 + 读回 → 屏障（可选）
- │                 → 三证（读回 / 哈希 / 独立网表）
- ▼
-④ eir verify ──▶ 6 类断言 + 全局规则 + 回归 + 保护对象 ──▶ 三态结果
- │
- ├─ 全 PASS ───────────────────▶ 报告（每轮变更单、诊断、差异、三证证据）
- ├─ 不通过且未触停机规则 ─────▶ 回到 ②（从基线重算）
- └─ 触发上限 / 非单调 / 同签名 ─▶ 停止 + 回滚 + 报「未收敛」与阻塞断言
+```mermaid
+flowchart TD
+    REQ["需求（本地 .eprj3 工程 + blocks.yaml）"] --> DOC["⓪ eir doctor<br/>capabilities.json 三态探测"]
+    DOC -->|"critical 缺失 → exit 2"| BLK["BLOCKED（零写入）"]
+    DOC --> SNAP["① eir snapshot<br/>快照 + 四哈希（raw / semantic / intent / protected）"]
+    SNAP --> PLAN["② eir plan<br/>changeset.vN.json（≤ 7 种 op + 前后置条件 + 保护对象）"]
+    PLAN --> APPLY["③ eir apply<br/>备份清单 → 逐条写入 + 读回 → 三证（读回 / 哈希 / 独立网表）"]
+    APPLY --> VERIFY["④ eir verify<br/>6 类断言 + 全局规则 + 回归 + 保护对象"]
+    VERIFY -->|"全 PASS"| DONE["COMMITTED + 报告（json / md / html / junit）"]
+    VERIFY -->|"失败且满足有界单调条件"| PLAN
+    VERIFY -->|"超限 / 非单调 / 同诊断签名"| RB["自动回滚（逐字节一致）+ 未收敛诊断"]
 ```
 
 四条硬约束：
