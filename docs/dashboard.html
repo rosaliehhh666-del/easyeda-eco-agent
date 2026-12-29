@@ -139,7 +139,7 @@
   <div class="wrap">
     <header>
       <h1>Delta · 原理图增量改版 Agent</h1>
-      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-29 03:18 UTC（全部取自实测 JSON，零外部依赖）</p>
+      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-29 03:47 UTC（全部取自实测 JSON，零外部依赖）</p>
     </header>
 
     <div class="grid">
@@ -147,7 +147,7 @@
         <a class="card" href="13-验收汇总.md">
           <div class="card-label">模型兼容性（T1）</div>
           <div class="card-value">1 家真实通过</div>
-          <div class="card-note">通过：deepseek-v4-pro；baselineMet=False，bonusMet=False</div>
+          <div class="card-note">通过：kimi-k3.1-pro；baselineMet=True，bonusMet=False</div>
         </a>
 
         <a class="card" href="13-验收汇总.md">
@@ -158,7 +158,7 @@
 
         <a class="card" href="13-验收汇总.md">
           <div class="card-label">单元测试</div>
-          <div class="card-value">361 passed</div>
+          <div class="card-value">362 passed</div>
           <div class="card-note">含 change-review、plan-rejection/v1、scaffold 与看板校验；冻结包 306 为历史基线</div>
         </a>
 
@@ -209,22 +209,14 @@
           
         <tr>
           <td>T3-power-resupply-explicit</td>
-          <td><code>deepseek-v4-pro</code></td>
-          <td><span class="badge pass">PASSED</span></td>
-          <td>2</td>
-          <td>904.9s</td>
-        </tr>
-
-        <tr>
-          <td>T3-power-resupply-explicit</td>
           <td><code>kimi-k3.1-pro</code></td>
-          <td><span class="badge pass">INVALID</span></td>
+          <td><span class="badge pass">PASSED</span></td>
           <td>1</td>
-          <td>157.1s</td>
+          <td>274.2s</td>
         </tr>
         </tbody>
       </table>
-      <p class="sub">矩阵取自干净工作区最新记录（commit 8c89ecd，workingTreeDirty=False）；仅覆盖 T1-indicator 案例集，旧失败诊断保留于 docs/07 API-41。</p>
+      <p class="sub">矩阵取自干净工作区最新记录（commit db09c6e，workingTreeDirty=False）；仅覆盖 T1-indicator 案例集，旧失败诊断保留于 docs/07 API-41。</p>
       
       <h3 style="margin:20px 0 6px;font-size:15px;">扩展多模型矩阵（T1 + T2 + T3 × 3 家，<code>--enforce-postconditions</code>）</h3>
       <p class="sub">clean commit <code>c7c3e1a</code>，workingTreeDirty=False，通过 <strong>6/9</strong> 格；全通厂商：<code>glm-5.3-flash</code>。T3 中 DeepSeek 与 Kimi 仅删 U1 保留 C1–C3（BOM +0/-1/~0，intent/regression/protected 全过）；T1 DeepSeek 为瞬态网络断开（WinError 10054）。</p>
@@ -309,7 +301,7 @@
         </tbody>
       </table>
       <h3 style="margin:20px 0 6px;font-size:15px;">消除歧义 T3 对照（<code>T3-power-resupply-explicit</code>，明确删除 U1/C1/C2/C3）</h3>
-      <p class="sub">clean commit <code>8c89ecd</code>，workingTreeDirty=False，通过 <strong>1/2</strong> 格。DeepSeek 首轮漏接 <code>TP1.1→3V3</code> 被 <code>RG-TESTPOINT</code> 拦截并回滚，次轮自主修复提交（BOM +0/-4/~0）；Kimi 遇到 120s HTTP read timeout（非设计错误）。</p>
+      <p class="sub">首跑 clean commit <code>8c89ecd</code>（DeepSeek 2 轮闭环自修复 PASS，Kimi 120s HTTP 超时）；随后加 <code>EIR_LLM_TIMEOUT_SEC=300</code> 补跑 Kimi 单格（clean commit <code>db09c6e</code>）<strong>1 轮 PASS（BOM +0/-4/~0）</strong>。</p>
       <table>
         <thead>
           <tr><th>模型 Provider</th><th>判定</th><th>实际 BOM 差异</th><th>闭环轨迹</th><th>总耗时</th></tr>
@@ -329,6 +321,13 @@
           <td class="mono-small">—</td>
           <td class="mono-small">R1:INVALID</td>
           <td>157.1s</td>
+        </tr>
+        <tr>
+          <td><code>kimi-k3.1-pro</code> <span class="muted">(db09c6e)</span></td>
+          <td><span class="badge pass">PASS (补跑 300s)</span></td>
+          <td class="mono-small">+0/-4/~0</td>
+          <td class="mono-small">R1:COMMITTED</td>
+          <td>274.2s</td>
         </tr>
         </tbody>
       </table>

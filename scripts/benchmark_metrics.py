@@ -297,6 +297,45 @@ def _collect_t3_explicit_control() -> dict[str, Any] | None:
             "bomActual": bom_ck.get("actual"),
             "roundsDetail": rounds_detail,
         })
+    reruns: list[dict[str, Any]] = []
+    kimi_rerun_path = TMP / "matrix-t3-explicit-kimi-20261229" / "matrix.json"
+    kimi_doc = _load_json(kimi_rerun_path)
+    if kimi_doc:
+        k_sha = hashlib.sha256(kimi_rerun_path.read_bytes()).hexdigest().upper()
+        k_cells = []
+        for cell in kimi_doc.get("cells") or []:
+            checks = {ck.get("name"): ck for ck in ((cell.get("judgement") or {}).get("checks") or []) if isinstance(ck, dict)}
+            bom_ck = checks.get("bomDelta") or {}
+            k_cells.append({
+                "case": cell.get("case"),
+                "provider": cell.get("provider"),
+                "state": cell.get("state"),
+                "passed": cell.get("passed"),
+                "code": cell.get("code"),
+                "rounds": cell.get("rounds"),
+                "totalDurationMs": cell.get("durationMs"),
+                "bomExpected": bom_ck.get("expected"),
+                "bomActual": bom_ck.get("actual"),
+                "roundsDetail": [
+                    {
+                        "round": r.get("round"),
+                        "outcome": r.get("outcome"),
+                        "errorCode": r.get("errorCode"),
+                        "failedAssertions": r.get("failedAssertions") or [],
+                    }
+                    for r in (cell.get("roundsDetail") or [])
+                    if isinstance(r, dict)
+                ],
+            })
+        reruns.append({
+            "commit": kimi_doc.get("commit"),
+            "workingTreeDirty": kimi_doc.get("workingTreeDirty"),
+            "state": kimi_doc.get("state"),
+            "timeoutSec": 300,
+            "matrixJsonSha256": k_sha,
+            "source": kimi_rerun_path.relative_to(ROOT).as_posix(),
+            "cells": k_cells,
+        })
     return {
         "commit": doc.get("commit"),
         "workingTreeDirty": doc.get("workingTreeDirty"),
@@ -309,6 +348,7 @@ def _collect_t3_explicit_control() -> dict[str, Any] | None:
         "failed": summary.get("failed"),
         "providersPassed": summary.get("providersPassedAllCases", []),
         "cells": cells_out,
+        "reruns": reruns,
     }
 
 

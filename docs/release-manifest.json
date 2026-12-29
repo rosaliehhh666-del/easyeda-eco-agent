@@ -4,11 +4,11 @@
   "submission_commit": "3bca1cff335b1203f83f05b154cddd2a449598c0",
   "feature_baseline": "9f6a41bd2b739f851bb67d22dbaa59cab13477fe",
   "unit_tests": {
-    "passed": 361,
+    "passed": 362,
     "command": "uv run python -m unittest discover -s tests",
     "verified_on_submission_commit": false,
-    "verified_at": "2026-12-28",
-    "note": "361 passed after direction 1/2/3/4 upgrades; T1 matrix below remains pinned to clean commit 3bca1cf."
+    "verified_at": "2026-12-29",
+    "note": "362 passed after EIR_LLM_TIMEOUT_SEC addition; T1 matrix below remains pinned to clean commit 3bca1cf."
   },
   "selftest": {
     "passed": 36,
@@ -80,7 +80,21 @@
     ],
     "deepseek_rounds": 2,
     "deepseek_r1_rollback_assertion": "RG-TESTPOINT",
-    "kimi_error": "120s HTTP socket read timeout",
+    "kimi_error": "120s HTTP socket read timeout (initial run); passed on 300s rerun at db09c6e",
+    "kimi_rerun": {
+      "commit": "db09c6e99ac1c8e75186a3ed6f17b566b13c409f",
+      "working_tree_dirty": false,
+      "timeout_sec": 300,
+      "state": "PASSED",
+      "rounds": 1,
+      "bom_delta": {
+        "add": 0,
+        "remove": 4,
+        "replace": 0
+      },
+      "matrix_json_sha256": "9CCA47DD856467DD1252B78FA5CAE41AA573AF42F79420A2528BC674C047AAEF",
+      "local_evidence": ".eir_tmp/matrix-t3-explicit-kimi-20261229/matrix.json"
+    },
     "matrix_json_sha256": "F6026600BF921B254CEF39F6FE652D5F8D64F0DF63A92C126E3C05D9861B2D02",
     "local_evidence": ".eir_tmp/matrix-t3-explicit-20261229/matrix.json",
     "verified_at": "2026-12-29"

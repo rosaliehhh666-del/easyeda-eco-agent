@@ -1364,4 +1364,5 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 
 - **结论**：
   1. 消除需求歧义后，DeepSeek 不再保留 `C1–C3`，而是真实演练了一次**「首轮漏改测试点 → 回归断言拦截并回滚 → 次轮读取诊断自主修复并提交」**的完整 T3 闭环（非离线模板），验证了回归门禁与反馈闭环在复杂结构性改版上的真实作用；
-  2. Kimi 本次失败系适配器层 120s HTTP socket 超时所致，并非模型产出错误方案，如实保留在证据目录中。
+  2. Kimi 首跑失败系适配器层 120s HTTP socket 超时所致，并非模型产出错误方案，如实保留在证据目录中。
+- **Kimi 单格补跑（`EIR_LLM_TIMEOUT_SEC=300`，2026-12-29）**：在 `src/eir/llm_provider.py` 新增可选环境变量 `EIR_LLM_TIMEOUT_SEC`（默认仍为 `120.0` 保持兼容），于 clean commit **`db09c6e99ac1c8e75186a3ed6f17b566b13c409f`**（`workingTreeDirty=false`）单独补跑 `T3-power-resupply-explicit × kimi-k3.1-pro`（输出 `.eir_tmp/matrix-t3-explicit-kimi-20261229/`，不覆盖首跑）：**首轮 `PASSED` / `COMMITTED`**，8 条 op 精准删除 `U1/C1/C2/C3`、断开并重接 `F1.2`/`TP1.1` → `3V3`、`blockUpdates: [{block: LDO_RAIL, removeBlock: true}]`、`protectedObjects: [{kind: footprint, ref: J1}]`，实际 BOM **`+0/-4/~0`**，全部意图/回归/保护断言通过；provider 耗时 112.4s，总耗时 274.2s，无回退告警；`matrix.json` SHA-256 **`9CCA47DD856467DD1252B78FA5CAE41AA573AF42F79420A2528BC674C047AAEF`**。全仓单测更新为 **362 passed**。

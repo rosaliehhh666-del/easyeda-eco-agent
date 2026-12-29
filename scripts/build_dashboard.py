@@ -271,9 +271,34 @@ def _build_extended_matrix_panel(m: dict) -> str:
           <td>{_fmt_sec(c.get('totalDurationMs'))}</td>
         </tr>"""
             )
+        for rr in tc.get("reruns") or []:
+            for c in rr.get("cells") or []:
+                passed = bool(c.get("passed"))
+                badge_cls = "pass" if passed else "fail"
+                badge_txt = f"PASS (补跑 {rr.get('timeoutSec')}s)" if passed else str(c.get("code") or c.get("state"))
+                rd = " → ".join(
+                    f"R{r.get('round')}:{r.get('outcome')}"
+                    for r in (c.get("roundsDetail") or [])
+                )
+                bom_act = c.get("bomActual")
+                bom_txt = (
+                    f"+{bom_act.get('add')}/-{bom_act.get('remove')}/~{bom_act.get('replace')}"
+                    if isinstance(bom_act, dict)
+                    else "—"
+                )
+                tc_rows.append(
+                    f"""
+        <tr>
+          <td><code>{_esc(c.get('provider'))}</code> <span class="muted">({ _esc((rr.get('commit') or '')[:7]) })</span></td>
+          <td><span class="badge {badge_cls}">{_esc(badge_txt)}</span></td>
+          <td class="mono-small">{_esc(bom_txt)}</td>
+          <td class="mono-small">{_esc(rd)}</td>
+          <td>{_fmt_sec(c.get('totalDurationMs'))}</td>
+        </tr>"""
+                )
         tc_html = f"""
       <h3 style="margin:20px 0 6px;font-size:15px;">消除歧义 T3 对照（<code>T3-power-resupply-explicit</code>，明确删除 U1/C1/C2/C3）</h3>
-      <p class="sub">clean commit <code>{_esc((tc.get('commit') or '')[:7])}</code>，workingTreeDirty={_esc(tc.get('workingTreeDirty'))}，通过 <strong>{_esc(tc.get('passed'))}/{_esc(tc.get('total'))}</strong> 格。DeepSeek 首轮漏接 <code>TP1.1→3V3</code> 被 <code>RG-TESTPOINT</code> 拦截并回滚，次轮自主修复提交（BOM +0/-4/~0）；Kimi 遇到 120s HTTP read timeout（非设计错误）。</p>
+      <p class="sub">首跑 clean commit <code>{_esc((tc.get('commit') or '')[:7])}</code>（DeepSeek 2 轮闭环自修复 PASS，Kimi 120s HTTP 超时）；随后加 <code>EIR_LLM_TIMEOUT_SEC=300</code> 补跑 Kimi 单格（clean commit <code>{_esc((((tc.get('reruns') or [{}])[0]).get('commit') or '')[:7])}</code>）<strong>1 轮 PASS（BOM +0/-4/~0）</strong>。</p>
       <table>
         <thead>
           <tr><th>模型 Provider</th><th>判定</th><th>实际 BOM 差异</th><th>闭环轨迹</th><th>总耗时</th></tr>

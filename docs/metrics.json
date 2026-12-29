@@ -1,9 +1,9 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-29T03:18:22+00:00",
+  "generatedAt": "2026-12-29T03:47:03+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "unitTests": {
-    "discovered": 361,
+    "discovered": 362,
     "historicalFrozenBaseline": 306
   },
   "selftest": {
@@ -19,32 +19,23 @@
     "source": ".eir_tmp/selftest-transaction-netdiff-20261225-baseline.json"
   },
   "matrix": {
-    "commit": "8c89ecd54dddcece6eef1fb17ecb3f1be2666698",
-    "state": "FAIL",
+    "commit": "db09c6e99ac1c8e75186a3ed6f17b566b13c409f",
+    "state": "PASS",
     "workingTreeDirty": false,
-    "baselineMet": false,
+    "baselineMet": true,
     "bonusMet": false,
     "providersPassed": [
-      "deepseek-v4-pro"
+      "kimi-k3.1-pro"
     ],
     "cells": [
       {
         "case": "T3-power-resupply-explicit",
-        "provider": "deepseek-v4-pro",
+        "provider": "kimi-k3.1-pro",
         "state": "PASSED",
         "passed": true,
-        "rounds": 2,
-        "totalDurationMs": 904934,
-        "aiPlanDurationMs": 565656
-      },
-      {
-        "case": "T3-power-resupply-explicit",
-        "provider": "kimi-k3.1-pro",
-        "state": "INVALID",
-        "passed": false,
         "rounds": 1,
-        "totalDurationMs": 157145,
-        "aiPlanDurationMs": 128132
+        "totalDurationMs": 274174,
+        "aiPlanDurationMs": 112393
       }
     ]
   },
@@ -311,6 +302,45 @@
             "outcome": "INVALID",
             "errorCode": "E_PROVIDER_FAILED",
             "failedAssertions": []
+          }
+        ]
+      }
+    ],
+    "reruns": [
+      {
+        "commit": "db09c6e99ac1c8e75186a3ed6f17b566b13c409f",
+        "workingTreeDirty": false,
+        "state": "PASS",
+        "timeoutSec": 300,
+        "matrixJsonSha256": "9CCA47DD856467DD1252B78FA5CAE41AA573AF42F79420A2528BC674C047AAEF",
+        "source": ".eir_tmp/matrix-t3-explicit-kimi-20261229/matrix.json",
+        "cells": [
+          {
+            "case": "T3-power-resupply-explicit",
+            "provider": "kimi-k3.1-pro",
+            "state": "PASSED",
+            "passed": true,
+            "code": null,
+            "rounds": 1,
+            "totalDurationMs": 274174,
+            "bomExpected": {
+              "add": 0,
+              "remove": 4,
+              "replace": 0
+            },
+            "bomActual": {
+              "add": 0,
+              "remove": 4,
+              "replace": 0
+            },
+            "roundsDetail": [
+              {
+                "round": 1,
+                "outcome": "COMMITTED",
+                "errorCode": null,
+                "failedAssertions": []
+              }
+            ]
           }
         ]
       }
