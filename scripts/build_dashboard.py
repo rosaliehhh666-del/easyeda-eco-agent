@@ -763,8 +763,8 @@ def main() -> int:
           <tr>
             <td>BMS（6 页 4 层 · BQ7693 页，隔离副本）</td>
             <td>只读泛化校验 + <code>change-review</code>（API-51）</td>
-            <td><span class="badge pass">PASS (抓出 2 组不一致)</span></td>
-            <td>59 器件 / 54 网络；<code>intent lint</code> 0/0、<code>intent run</code> 159/159 PASS；23.2 ms 检出 2 组真实「改值未改 MPN」不一致（<code>0805W8F2002T5E</code>×23、<code>FN21F104Z500PAG</code>×17）</td>
+            <td><span class="badge warn">待复核 (2 组候选)</span></td>
+            <td>59 器件 / 54 网络；<code>intent lint</code> 0/0、<code>intent run</code> 159/159 PASS；23.2 ms 检出 2 组候选不一致（<code>0805W8F2002T5E</code>×23、<code>FN21F104Z500PAG</code>×17，待人工/权威资料复核）</td>
           </tr>
         </tbody>
       </table>

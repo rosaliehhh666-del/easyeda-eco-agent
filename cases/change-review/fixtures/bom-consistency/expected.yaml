@@ -1,0 +1,26 @@
+version: 1
+case: synthetic-bom-consistency-5case-pack
+provenance: "synthetic desensitized fixture (does not expose any real BMS project)"
+expected_component_changes: []
+bom_fields: [value, footprint, manufacturerPart, supplierPart]
+bom_value_mode: normalized
+bom_footprint_mode: normalized
+
+exceptions:
+  - ref: R_OPT
+    field: value
+    reason: "DNP placeholder keeps 120R population option in BOM for prototype bring-up"
+    confirmed_by: "synthetic-fixture-reviewer"
+    source: "fixture-design-note-01"
+
+consistency_rules:
+  - id: U_REG_FOOTPRINT_MAP
+    type: part_match_requires_fields
+    desc: "Explicit MPN-to-footprint mapping for U_REG"
+    when_ref: U_REG
+    when_field: manufacturerPart
+    when_value: MPN-SYN-REG
+    require:
+      - ref: U_REG
+        field: footprint
+        equals: SOT-223

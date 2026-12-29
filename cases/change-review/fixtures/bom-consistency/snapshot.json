@@ -1,0 +1,73 @@
+{
+  "schema": "snapshot/v1",
+  "project": { "name": "synthetic-bom-consistency" },
+  "components": [
+    {
+      "ref": "R_CTRL",
+      "device": "DEV_R_10K",
+      "symbol": "R",
+      "footprint": "0603",
+      "footprintName": "0603",
+      "value": "10kΩ",
+      "manufacturerPart": "MPN-SYN-R10K",
+      "supplierPart": "SPN-SYN-R10K",
+      "pinNumbers": ["1", "2"]
+    },
+    {
+      "ref": "R_LOAD",
+      "device": "DEV_R_1K",
+      "symbol": "R",
+      "footprint": "0805",
+      "footprintName": "0805",
+      "value": "10kΩ",
+      "manufacturerPart": "MPN-SYN-R1K",
+      "supplierPart": "SPN-SYN-R1K",
+      "pinNumbers": ["1", "2"]
+    },
+    {
+      "ref": "U_REG",
+      "device": "DEV_REG",
+      "symbol": "REG",
+      "footprint": "SOT-223",
+      "footprintName": "SOT-223",
+      "value": "REG-3V3",
+      "manufacturerPart": "MPN-SYN-REG",
+      "supplierPart": "SPN-SYN-REG",
+      "pinNumbers": ["1", "2", "3"]
+    },
+    {
+      "ref": "C_DEC",
+      "device": "DEV_C_100N",
+      "symbol": "C",
+      "footprint": "0603",
+      "footprintName": "0603",
+      "value": "100nF",
+      "manufacturerPart": "MPN-SYN-C100N",
+      "supplierPart": "SPN-SYN-C100N",
+      "pinNumbers": ["1", "2"]
+    },
+    {
+      "ref": "R_PU",
+      "device": "DEV_R_4K7",
+      "symbol": "R",
+      "footprint": "0603",
+      "footprintName": "0603",
+      "value": "4.7K",
+      "manufacturerPart": "MPN-SYN-R4K7",
+      "supplierPart": "SPN-SYN-R4K7",
+      "pinNumbers": ["1", "2"]
+    },
+    {
+      "ref": "R_OPT",
+      "device": "DEV_R_120R",
+      "symbol": "R",
+      "footprint": "0805",
+      "footprintName": "0805",
+      "value": "DNP~120R",
+      "manufacturerPart": "MPN-SYN-R120",
+      "supplierPart": "SPN-SYN-R120",
+      "pinNumbers": ["1", "2"]
+    }
+  ],
+  "nets": []
+}

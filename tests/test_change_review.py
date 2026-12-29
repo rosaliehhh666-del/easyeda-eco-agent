@@ -539,6 +539,67 @@ class ChangeReviewConsistencyAndCliTest(unittest.TestCase):
             [("BZ1", "alias"), ("R1", "normalized")],
         )
 
+    def test_desensitized_bom_consistency_5case_pack_and_zero_write(self):
+        import contextlib
+        import hashlib
+        import io
+        import json
+        import tempfile
+
+        mod = _load_change_review_module()
+        pack = FIXTURES / "bom-consistency"
+        inputs = [
+            pack / "snapshot.json",
+            pack / "bom.csv",
+            pack / "expected.yaml",
+        ]
+        before_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
+
+        with tempfile.TemporaryDirectory() as tmp_name:
+            out_dir = Path(tmp_name) / "out"
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = mod.main(
+                    [
+                        "--before", str(pack / "snapshot.json"),
+                        "--after", str(pack / "snapshot.json"),
+                        "--expected", str(pack / "expected.yaml"),
+                        "--bom", str(pack / "bom.csv"),
+                        "--out", str(out_dir),
+                    ]
+                )
+            self.assertEqual(rc, 1)
+            report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+            bom = report["bom_review"]
+            self.assertEqual(bom["state"], "FAIL")
+            self.assertEqual(bom["value_mode"], "normalized")
+            self.assertEqual(bom["footprint_mode"], "normalized")
+            # Negative cases: R_LOAD (value vs MPN) and U_REG (footprint mapping)
+            self.assertEqual(
+                [(m["ref"], m["field"], m["status"]) for m in bom["mismatches"]],
+                [
+                    ("R_LOAD", "value", "needs_review"),
+                    ("U_REG", "footprint", "needs_review"),
+                ],
+            )
+            # Intentional exception: R_OPT recorded transparently
+            self.assertEqual(
+                [(e["ref"], e["field"], e["status"]) for e in bom["approved_exceptions"]],
+                [("R_OPT", "value", "approved_exception")],
+            )
+            # Positive normalization matches include C_DEC (100nF == 0.1uF) and R_PU (4.7K == 4.7kΩ)
+            norm_keys = {(m["ref"], m["field"], m["match_mode"]) for m in bom["normalized_matches"]}
+            self.assertIn(("C_DEC", "value", "value_normalized"), norm_keys)
+            self.assertIn(("R_PU", "value", "value_normalized"), norm_keys)
+            self.assertIn(("R_CTRL", "footprint", "normalized"), norm_keys)
+            # Every evidence item carries traceable ref, field, mpn, footprint, rule, source, status
+            self.assertTrue(len(bom["evidence_items"]) >= 20)
+            for item in bom["evidence_items"]:
+                for key in ("ref", "field", "mpn", "footprint", "rule", "source", "status"):
+                    self.assertIn(key, item)
+
+        after_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
+        self.assertEqual(before_hashes, after_hashes)
+
 
 if __name__ == "__main__":
     unittest.main()
