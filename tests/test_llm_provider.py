@@ -178,6 +178,34 @@ class PostOpenaiTest(unittest.TestCase):
             llm._post_openai("http://x/v1", "k", "m", "s", "u", temperature=1.0)
         self.assertEqual(captured["payload"].get("temperature"), 1.0)
 
+    def test_timeout_env_override_and_fallback(self):
+        timeouts: list[float] = []
+
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode("utf-8")
+
+        def fake_urlopen(req, timeout=None):
+            timeouts.append(timeout)
+            return _Resp()
+
+        with mock.patch.dict(os.environ, _env_without_eir(), clear=True):
+            with mock.patch("urllib.request.urlopen", fake_urlopen):
+                llm._post_openai("http://x/v1", "k", "m", "s", "u")
+        with mock.patch.dict(os.environ, _env_without_eir(EIR_LLM_TIMEOUT_SEC="300"), clear=True):
+            with mock.patch("urllib.request.urlopen", fake_urlopen):
+                llm._post_openai("http://x/v1", "k", "m", "s", "u")
+        with mock.patch.dict(os.environ, _env_without_eir(EIR_LLM_TIMEOUT_SEC="invalid"), clear=True):
+            with mock.patch("urllib.request.urlopen", fake_urlopen):
+                llm._post_openai("http://x/v1", "k", "m", "s", "u")
+        self.assertEqual(timeouts, [120.0, 300.0, 120.0])
+
     def test_retries_with_doubled_budget_on_length(self):
         calls: list = []
 

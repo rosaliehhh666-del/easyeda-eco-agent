@@ -71,6 +71,18 @@ _MAX_SCHEMA_RETRIES = 3
 # and ``_post_openai`` retries once at 2x if ``finish_reason == "length"``.
 # Override with ``EIR_LLM_MAX_TOKENS``.
 _DEFAULT_MAX_TOKENS = 8192
+_DEFAULT_TIMEOUT_SEC = 120.0
+
+
+def _http_timeout_sec() -> float:
+    raw = os.environ.get("EIR_LLM_TIMEOUT_SEC")
+    if not raw:
+        return _DEFAULT_TIMEOUT_SEC
+    try:
+        value = float(raw)
+        return value if value > 0 else _DEFAULT_TIMEOUT_SEC
+    except ValueError:
+        return _DEFAULT_TIMEOUT_SEC
 
 # OpenAI-compatible defaults per provider id.
 _DEFAULT_BASE_URL = {
@@ -368,7 +380,7 @@ def _post_openai(
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            with urllib.request.urlopen(req, timeout=_http_timeout_sec()) as resp:
                 body = resp.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:500]
@@ -420,7 +432,7 @@ def _post_anthropic(base_url: str, api_key: str, model: str, system: str, user: 
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=_http_timeout_sec()) as resp:
             body = resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:500]
