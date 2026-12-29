@@ -242,6 +242,47 @@ def _build_extended_matrix_panel(m: dict) -> str:
           <td>{_fmt_sec(c.get('totalDurationMs'))}</td>
         </tr>"""
         )
+    tc = m.get("t3ExplicitControl")
+    tc_html = ""
+    if tc:
+        tc_rows = []
+        for c in tc.get("cells") or []:
+            passed = bool(c.get("passed"))
+            badge_cls = "pass" if passed else "fail"
+            badge_txt = "PASS" if passed else str(c.get("code") or c.get("state"))
+            rd = " → ".join(
+                f"R{r.get('round')}:{r.get('outcome')}"
+                + (f"({','.join(r.get('failedAssertions') or [])})" if r.get("failedAssertions") else "")
+                for r in (c.get("roundsDetail") or [])
+            )
+            bom_act = c.get("bomActual")
+            bom_txt = (
+                f"+{bom_act.get('add')}/-{bom_act.get('remove')}/~{bom_act.get('replace')}"
+                if isinstance(bom_act, dict)
+                else "—"
+            )
+            tc_rows.append(
+                f"""
+        <tr>
+          <td><code>{_esc(c.get('provider'))}</code></td>
+          <td><span class="badge {badge_cls}">{_esc(badge_txt)}</span></td>
+          <td class="mono-small">{_esc(bom_txt)}</td>
+          <td class="mono-small">{_esc(rd)}</td>
+          <td>{_fmt_sec(c.get('totalDurationMs'))}</td>
+        </tr>"""
+            )
+        tc_html = f"""
+      <h3 style="margin:20px 0 6px;font-size:15px;">消除歧义 T3 对照（<code>T3-power-resupply-explicit</code>，明确删除 U1/C1/C2/C3）</h3>
+      <p class="sub">clean commit <code>{_esc((tc.get('commit') or '')[:7])}</code>，workingTreeDirty={_esc(tc.get('workingTreeDirty'))}，通过 <strong>{_esc(tc.get('passed'))}/{_esc(tc.get('total'))}</strong> 格。DeepSeek 首轮漏接 <code>TP1.1→3V3</code> 被 <code>RG-TESTPOINT</code> 拦截并回滚，次轮自主修复提交（BOM +0/-4/~0）；Kimi 遇到 120s HTTP read timeout（非设计错误）。</p>
+      <table>
+        <thead>
+          <tr><th>模型 Provider</th><th>判定</th><th>实际 BOM 差异</th><th>闭环轨迹</th><th>总耗时</th></tr>
+        </thead>
+        <tbody>
+          {"".join(tc_rows)}
+        </tbody>
+      </table>"""
+
     return f"""
       <h3 style="margin:20px 0 6px;font-size:15px;">扩展多模型矩阵（T1 + T2 + T3 × 3 家，<code>--enforce-postconditions</code>）</h3>
       <p class="sub">clean commit <code>{_esc((em.get('commit') or '')[:7])}</code>，workingTreeDirty={_esc(em.get('workingTreeDirty'))}，通过 <strong>{_esc(em.get('passed'))}/{_esc(em.get('total'))}</strong> 格；全通厂商：<code>{_esc('、'.join(em.get('providersPassed') or []) or '—')}</code>。T3 中 DeepSeek 与 Kimi 仅删 U1 保留 C1–C3（BOM +0/-1/~0，intent/regression/protected 全过）；T1 DeepSeek 为瞬态网络断开（WinError 10054）。</p>
@@ -252,7 +293,7 @@ def _build_extended_matrix_panel(m: dict) -> str:
         <tbody>
           {"".join(rows)}
         </tbody>
-      </table>"""
+      </table>{tc_html}"""
 
 
 def _build_boundary_panel(m: dict) -> str:

@@ -1,6 +1,6 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-28T15:09:18+00:00",
+  "generatedAt": "2026-12-29T03:18:22+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "unitTests": {
     "discovered": 361,
@@ -19,43 +19,32 @@
     "source": ".eir_tmp/selftest-transaction-netdiff-20261225-baseline.json"
   },
   "matrix": {
-    "commit": "3bca1cff335b1203f83f05b154cddd2a449598c0",
-    "state": "PASS",
+    "commit": "8c89ecd54dddcece6eef1fb17ecb3f1be2666698",
+    "state": "FAIL",
     "workingTreeDirty": false,
-    "baselineMet": true,
-    "bonusMet": true,
+    "baselineMet": false,
+    "bonusMet": false,
     "providersPassed": [
-      "deepseek-v4-pro",
-      "glm-5.3-flash",
-      "kimi-k3.1-pro"
+      "deepseek-v4-pro"
     ],
     "cells": [
       {
-        "case": "T1-indicator",
+        "case": "T3-power-resupply-explicit",
         "provider": "deepseek-v4-pro",
         "state": "PASSED",
         "passed": true,
-        "rounds": 1,
-        "totalDurationMs": 323625,
-        "aiPlanDurationMs": 75193
+        "rounds": 2,
+        "totalDurationMs": 904934,
+        "aiPlanDurationMs": 565656
       },
       {
-        "case": "T1-indicator",
-        "provider": "glm-5.3-flash",
-        "state": "PASSED",
-        "passed": true,
-        "rounds": 1,
-        "totalDurationMs": 216480,
-        "aiPlanDurationMs": 87642
-      },
-      {
-        "case": "T1-indicator",
+        "case": "T3-power-resupply-explicit",
         "provider": "kimi-k3.1-pro",
-        "state": "PASSED",
-        "passed": true,
+        "state": "INVALID",
+        "passed": false,
         "rounds": 1,
-        "totalDurationMs": 220610,
-        "aiPlanDurationMs": 63132
+        "totalDurationMs": 157145,
+        "aiPlanDurationMs": 128132
       }
     ]
   },
@@ -250,6 +239,80 @@
           "remove": 1,
           "replace": 0
         }
+      }
+    ]
+  },
+  "t3ExplicitControl": {
+    "commit": "8c89ecd54dddcece6eef1fb17ecb3f1be2666698",
+    "workingTreeDirty": false,
+    "state": "FAIL",
+    "caseSetSha256": "089e5f59d0cde8efea474855934d7abdadfff6d92d62dcc77e34a14d975620cb",
+    "matrixJsonSha256": "F6026600BF921B254CEF39F6FE652D5F8D64F0DF63A92C126E3C05D9861B2D02",
+    "source": ".eir_tmp/matrix-t3-explicit-20261229/matrix.json",
+    "total": 2,
+    "passed": 1,
+    "failed": 1,
+    "providersPassed": [
+      "deepseek-v4-pro"
+    ],
+    "cells": [
+      {
+        "case": "T3-power-resupply-explicit",
+        "provider": "deepseek-v4-pro",
+        "state": "PASSED",
+        "passed": true,
+        "code": null,
+        "rounds": 2,
+        "totalDurationMs": 904934,
+        "bomExpected": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "bomActual": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "roundsDetail": [
+          {
+            "round": 1,
+            "outcome": "ROLLED_BACK",
+            "errorCode": "E_POSTCONDITION_FAILED",
+            "failedAssertions": [
+              "RG-TESTPOINT"
+            ]
+          },
+          {
+            "round": 2,
+            "outcome": "COMMITTED",
+            "errorCode": null,
+            "failedAssertions": []
+          }
+        ]
+      },
+      {
+        "case": "T3-power-resupply-explicit",
+        "provider": "kimi-k3.1-pro",
+        "state": "INVALID",
+        "passed": false,
+        "code": "E_PROVIDER_FAILED",
+        "rounds": 1,
+        "totalDurationMs": 157145,
+        "bomExpected": {
+          "add": 0,
+          "remove": 4,
+          "replace": 0
+        },
+        "bomActual": null,
+        "roundsDetail": [
+          {
+            "round": 1,
+            "outcome": "INVALID",
+            "errorCode": "E_PROVIDER_FAILED",
+            "failedAssertions": []
+          }
+        ]
       }
     ]
   },

@@ -62,6 +62,29 @@
     "local_evidence": ".eir_tmp/matrix-extended-three-20261228/matrix.json",
     "verified_at": "2026-12-28"
   },
+  "t3_explicit_control": {
+    "commit": "8c89ecd54dddcece6eef1fb17ecb3f1be2666698",
+    "working_tree_dirty": false,
+    "case_set_sha256": "089e5f59d0cde8efea474855934d7abdadfff6d92d62dcc77e34a14d975620cb",
+    "state": "FAIL",
+    "total": 2,
+    "passed": 1,
+    "failed": 1,
+    "case": "T3-power-resupply-explicit",
+    "providers": [
+      "deepseek-v4-pro",
+      "kimi-k3.1-pro"
+    ],
+    "providers_passed_all_cases": [
+      "deepseek-v4-pro"
+    ],
+    "deepseek_rounds": 2,
+    "deepseek_r1_rollback_assertion": "RG-TESTPOINT",
+    "kimi_error": "120s HTTP socket read timeout",
+    "matrix_json_sha256": "F6026600BF921B254CEF39F6FE652D5F8D64F0DF63A92C126E3C05D9861B2D02",
+    "local_evidence": ".eir_tmp/matrix-t3-explicit-20261229/matrix.json",
+    "verified_at": "2026-12-29"
+  },
   "videos": [
     {
       "file": "easyeda-eco-agent-demo-v4.mp4",

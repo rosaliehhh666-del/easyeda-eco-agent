@@ -262,6 +262,56 @@ def _compact_boundary_providers(doc: dict[str, Any]) -> list[dict[str, Any]]:
     return providers_out
 
 
+def _collect_t3_explicit_control() -> dict[str, Any] | None:
+    import hashlib
+
+    path = TMP / "matrix-t3-explicit-20261229" / "matrix.json"
+    doc = _load_json(path)
+    if not doc:
+        return None
+    sha = hashlib.sha256(path.read_bytes()).hexdigest().upper()
+    summary = doc.get("summary") or {}
+    cells_out = []
+    for cell in doc.get("cells") or []:
+        checks = {ck.get("name"): ck for ck in ((cell.get("judgement") or {}).get("checks") or []) if isinstance(ck, dict)}
+        bom_ck = checks.get("bomDelta") or {}
+        rounds_detail = [
+            {
+                "round": r.get("round"),
+                "outcome": r.get("outcome"),
+                "errorCode": r.get("errorCode"),
+                "failedAssertions": r.get("failedAssertions") or [],
+            }
+            for r in (cell.get("roundsDetail") or [])
+            if isinstance(r, dict)
+        ]
+        cells_out.append({
+            "case": cell.get("case"),
+            "provider": cell.get("provider"),
+            "state": cell.get("state"),
+            "passed": cell.get("passed"),
+            "code": cell.get("code"),
+            "rounds": cell.get("rounds"),
+            "totalDurationMs": cell.get("durationMs"),
+            "bomExpected": bom_ck.get("expected"),
+            "bomActual": bom_ck.get("actual"),
+            "roundsDetail": rounds_detail,
+        })
+    return {
+        "commit": doc.get("commit"),
+        "workingTreeDirty": doc.get("workingTreeDirty"),
+        "state": doc.get("state"),
+        "caseSetSha256": ((doc.get("caseSet") or {}).get("hash") or "").replace("sha256:", ""),
+        "matrixJsonSha256": sha,
+        "source": path.relative_to(ROOT).as_posix(),
+        "total": summary.get("total"),
+        "passed": summary.get("passed"),
+        "failed": summary.get("failed"),
+        "providersPassed": summary.get("providersPassedAllCases", []),
+        "cells": cells_out,
+    }
+
+
 def _collect_llm_boundary() -> dict[str, Any] | None:
     path = TMP / "anomalies-llm-20261228" / "boundary-llm-report.json"
     doc = _load_json(path)
@@ -361,6 +411,7 @@ def main() -> int:
             "cells": matrix_cells,
         },
         "extendedMatrix": _collect_extended_matrix(),
+        "t3ExplicitControl": _collect_t3_explicit_control(),
         "realBoards": {
             "AD131M04": {
                 "candidateB": {

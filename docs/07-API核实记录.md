@@ -1348,3 +1348,20 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   1. `T2-remove-block` 达成 **3/3 PASS**，三家均首轮删除 `BZ1/D2/Q1/R2`、断开悬空 `TP3.1`、移除 `BUZZER_DRIVER` 并保留 `TP1–TP3` / `J1`；
   2. `T3-power-resupply` 暴露出自然语言需求歧义：需求只写「去掉 LDO」未明确是否删除滤波电容 `C1–C3`。GLM-5.3-Flash 按块删除了 `U1/C1/C2/C3`（符合预期 `bomDelta -4`）；DeepSeek 与 Kimi 均采取了物理上可辩护的最小改动（仅删 `U1` 保留 `C1–C3` 并重接 `3V3`，通过了全部 `intent`/`regression`/`protected` 断言），但被严格 `bomDelta` 判定拦截为 `FAIL`；
   3. 本次未改核心 `src/eir/` 10 个冻结文件；新增单测 2 项（全仓 **361 passed**）。
+
+---
+
+## API-50 · 消除歧义 T3 对照矩阵：DeepSeek 真实 2 轮闭环自修复 PASS，Kimi 120s HTTP 超时（2026-12-29）
+
+- **背景与配置**：为核验 API-49 中 `T3-power-resupply` 的需求歧义，在不改动原 `cases/t3-power-resupply/request.md` 与 `cases/matrix.extended.yaml` 的前提下，新增 `cases/t3-power-resupply/request-explicit.md`（明确写明「去掉 LDO 块（U1 及其外围滤波电容 C1、C2、C3 全部删除）」）与 `cases/matrix.t3-explicit.yaml`。沿用 `providers.three.extended.yaml`（`--enforce-postconditions`），仅运行 `deepseek-v4-pro` 与 `kimi-k3.1-pro`。
+- **基线与产物**：clean commit **`8c89ecd54dddcece6eef1fb17ecb3f1be2666698`**（`workingTreeDirty=false`），`caseSet.hash = sha256:089e5f59d0cde8efea474855934d7abdadfff6d92d62dcc77e34a14d975620cb`，输出 `.eir_tmp/matrix-t3-explicit-20261229/`（总耗时约 17m49s）；`matrix.json` SHA-256 **`F6026600BF921B254CEF39F6FE652D5F8D64F0DF63A92C126E3C05D9861B2D02`**。
+- **总体**：**1/2 格通过**，`providersPassedAllCases=[deepseek-v4-pro]`，`baselineMet=false`、`bonusMet=false`（无任何回退告警）。
+
+| 模型 | 判定 | 闭环轨迹与关键细节 | 总耗时 |
+|---|---|---|---|
+| `deepseek-v4-pro` | ✅ **PASS** | **2 轮真实模型闭环自修复**：R1（480.8s）删 `C1/C2/C3/U1`、断 `F1.2`/`TP1.1`、仅接 `F1.2→3V3`，**漏接 `TP1.1→3V3`** → 被回归断言 **`RG-TESTPOINT`** 当场拦截并**逐字节回滚**（`ROLLED_BACK` / `E_POSTCONDITION_FAILED`，签名 `sha256:706f6b4a…`）；R2（84.9s）读取诊断后从基线重算，补上 `ensure_connection TP1.1→3V3` → **`COMMITTED`**，实际 BOM **`+0/-4/~0`**，全部意图/回归/保护断言通过 | 904.9s |
+| `kimi-k3.1-pro` | ❌ `INVALID` / `E_PROVIDER_FAILED` | R1 触发 `urllib` 120s read timeout（`TimeoutError: The read operation timed out`，provider 耗时 128.1s；`src/eir/llm_provider.py` 中 `_post_openai` 默认 `timeout=120`），未产出 changeset，零写入 | 157.1s |
+
+- **结论**：
+  1. 消除需求歧义后，DeepSeek 不再保留 `C1–C3`，而是真实演练了一次**「首轮漏改测试点 → 回归断言拦截并回滚 → 次轮读取诊断自主修复并提交」**的完整 T3 闭环（非离线模板），验证了回归门禁与反馈闭环在复杂结构性改版上的真实作用；
+  2. Kimi 本次失败系适配器层 120s HTTP socket 超时所致，并非模型产出错误方案，如实保留在证据目录中。
