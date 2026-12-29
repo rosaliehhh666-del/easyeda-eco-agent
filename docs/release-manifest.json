@@ -111,6 +111,13 @@
       "sha256": "C0382E29608E2CD8A88C6F68B42AEB3044F829D5C5D44CA459BEAAC290A9424F",
       "uploaded": false,
       "url": null
+    },
+    {
+      "file": "easyeda-eco-agent-demo-highlights.mp4",
+      "sha256": "6E9E3474A504BB10A7CCD38BB65DBCE2188F3F4B14BE051B35888CAE05B4907B",
+      "uploaded": false,
+      "url": null,
+      "optional": true
     }
   ],
   "bundle": {
