@@ -139,7 +139,7 @@
   <div class="wrap">
     <header>
       <h1>Delta · 原理图增量改版 Agent</h1>
-      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-29 07:56 UTC（全部取自实测 JSON，零外部依赖）</p>
+      <p class="sub">核心理念：AI 提计划 · 引擎作裁判 · 失败可回滚 · 证据可离线复核 ｜ 生成于 2026-12-29 11:29 UTC（全部取自实测 JSON，零外部依赖）</p>
     </header>
 
     <div class="grid">
@@ -158,7 +158,7 @@
 
         <a class="card" href="13-验收汇总.md">
           <div class="card-label">单元测试</div>
-          <div class="card-value">362 passed</div>
+          <div class="card-value">364 passed</div>
           <div class="card-note">含 change-review、plan-rejection/v1、scaffold 与看板校验；冻结包 306 为历史基线</div>
         </a>
 
@@ -1247,6 +1247,12 @@
             <td>真实 LLM 端到端（GLM，无 spec.json）</td>
             <td><span class="badge pass">PASS</span></td>
             <td>2 轮有界自修复；tx=COMMITTED；7 保护对象未变；global 仅基线跨页 VBUS 告警</td>
+          </tr>
+          <tr>
+            <td>BMS（6 页 4 层 · BQ7693 页，隔离副本）</td>
+            <td>只读泛化校验 + <code>change-review</code>（API-51）</td>
+            <td><span class="badge pass">PASS (抓出 2 组不一致)</span></td>
+            <td>59 器件 / 54 网络；<code>intent lint</code> 0/0、<code>intent run</code> 159/159 PASS；23.2 ms 检出 2 组真实「改值未改 MPN」不一致（<code>0805W8F2002T5E</code>×23、<code>FN21F104Z500PAG</code>×17）</td>
           </tr>
         </tbody>
       </table>

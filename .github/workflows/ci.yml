@@ -29,11 +29,14 @@ jobs:
           import pathlib, re, sys
           root = pathlib.Path(".")
           files = [root / "README.md"] + sorted((root / "docs").glob("*.md"))
+          fenced_re = re.compile(r"```.*?```", re.S)
+          inline_re = re.compile(r"`[^`\n]+`")
           link_re = re.compile(r"\]\((?!https?://|mailto:|#)([^)#]+)(?:#[^)]+)?\)")
           missing = []
           total = 0
           for f in files:
-              text = f.read_text(encoding="utf-8")
+              text = fenced_re.sub("", f.read_text(encoding="utf-8"))
+              text = inline_re.sub("", text)
               for m in link_re.finditer(text):
                   rel = m.group(1)
                   total += 1

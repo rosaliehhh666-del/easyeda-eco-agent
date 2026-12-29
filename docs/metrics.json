@@ -1,9 +1,9 @@
 {
   "schema": "eco-metrics/v1",
-  "generatedAt": "2026-12-29T07:56:18+00:00",
+  "generatedAt": "2026-12-29T11:29:33+00:00",
   "note": "仅汇总实测产物中的真实数据；未采集项如实标注 null/pending，不含未经验证的加速比。",
   "unitTests": {
-    "discovered": 362,
+    "discovered": 364,
     "historicalFrozenBaseline": 306
   },
   "selftest": {

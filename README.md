@@ -19,7 +19,7 @@
 3. **改坏能恢复**：任一步失败自动回滚，回滚后工程与原始文件逐字节一致；
 4. **全程可复现**：改动记录可离线重放，评委**不需要模型或 API Key**。
 
-**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· AD131M04 新增 TP1 结构性案例（DeepSeek Chat 真实模型额外 1 次 PASS）· 事务故障恢复与网表语义测试已补齐 · 当前工作区全量单元测试 **362 passed**（含 change-review 升级、真实大模型 `plan-rejection/v1` 边界协议、scaffold 增强、看板校验、扩展矩阵与超时配置测试） · **T1 三家矩阵 3/3 PASS** + **扩展 T1+T2+T3 三家矩阵 6/9 格通过**（`T2` 3/3 全通、`GLM` 3/3 全通；消除歧义 `T3` 对照中 DeepSeek 2 轮闭环自修复 PASS、Kimi `EIR_LLM_TIMEOUT_SEC=300` 补跑 1 轮 PASS；API-49/50）· 离线自然语言边界集 **14/14 安全拒绝、零写入** + **真实大模型边界实测（`--allow-reject --no-fallback`，14 边界 + 2 正控）**：DeepSeek V4 Pro **14/14+2/2**、GLM-5.3-Flash **14/14+2/2**、Kimi K3.1 Pro `--min-interval 22` 补跑 **14/14+2/2** · 最近一次全量 selftest 为 33 PASS / 0 FAIL / 3 SKIP（默认配置无真实模型 provider；历史配置下 36/36 见 API-32）。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
+**实测**：2 块真实电路板改版 PASS（AD131M04 / POWER）· 第 3 块真实板（BMS，只读隔离副本）`intent run` 159/159 PASS 且 `change-review` 23.2 ms 检出 2 组真实「复制器件改值未改 MPN」不一致（API-51）· 2 块真实板 × 2 家真实大模型端到端 PASS（4 次，均无 spec.json）· AD131M04 新增 TP1 结构性案例（DeepSeek Chat 真实模型额外 1 次 PASS）· 事务故障恢复与网表语义测试已补齐 · 当前工作区全量单元测试 **364 passed**（含 change-review 封装归一化、真实大模型 `plan-rejection/v1` 边界协议、scaffold 增强、看板校验、扩展矩阵与超时配置测试） · **T1 三家矩阵 3/3 PASS** + **扩展 T1+T2+T3 三家矩阵 6/9 格通过** + **消除歧义 T3 对照 3/3 家全通**（DeepSeek 2 轮闭环自修复 PASS、Kimi 与 GLM `EIR_LLM_TIMEOUT_SEC=300` 补跑各 1 轮 PASS；API-49/50）· 离线自然语言边界集 **14/14 安全拒绝、零写入** + **真实大模型边界实测（`--allow-reject --no-fallback`，14 边界 + 2 正控）**：DeepSeek V4 Pro **14/14+2/2**、GLM-5.3-Flash **14/14+2/2**、Kimi K3.1 Pro `--min-interval 22` 补跑 **14/14+2/2** · 最近一次全量 selftest 为 33 PASS / 0 FAIL / 3 SKIP（默认配置无真实模型 provider；历史配置下 36/36 见 API-32）。逐项证据见 [`docs/13-验收汇总.md`](docs/13-验收汇总.md) · [`docs/07-API核实记录.md`](docs/07-API核实记录.md) · [`docs/dashboard.html`](docs/dashboard.html)。
 
 > **术语一句话版（正文仍用精确术语，这里给评委/新读者）**：**变更单（changeset）**= 给编辑器的改动清单；**blocks / 意图断言**= 你声明的「哪些器件属于哪块电路、必须满足什么条件」；**四哈希**= 原始文件 / 电路连接 / 设计意图 / 受保护对象的 4 个指纹；**三证**= 读回、落盘哈希、独立网表三重验证；**回滚**= 失败自动恢复原样；**selftest**= 把验收表逐条真跑一遍。
 
@@ -55,6 +55,8 @@ Start-Process docs\dashboard.html
 | **回归门禁 (`RG-TESTPOINT`)** vs 无门禁 | `T3-power-resupply-explicit` 中 DeepSeek R1 遗漏 `TP1.1→3V3` 改接；若无回归断言将直接落盘形成悬空测试点 | R1 被 `RG-TESTPOINT` 拦截并**逐字节回滚**（`E_POSTCONDITION_FAILED`），R2 补齐 `TP1.1→3V3` 后 `COMMITTED`，BOM `+0/-4/~0` | `.eir_tmp/matrix-t3-explicit-20261229/` · `docs/07` API-50 |
 | **严格 `bomDelta` 判据** vs 仅看断言 | 模糊需求 `T3-power-resupply` 下，DeepSeek 与 Kimi 仅删除 `U1` 而保留 `C1–C3`，却通过了 `intent` / `regression` / `protected` 断言 | 严格 `bomDelta` 检出 `+0/-1/~0 ≠ +0/-4/~0` 并判该格未通过，避免“断言全绿但漏删外围器件”的假阳性 | `.eir_tmp/matrix-extended-three-20261228/` · `docs/07` API-49 |
 | **`plan-rejection/v1` 主动拒答** vs 仅变更单 | 普通 prompt 迫使模型对越界/模糊需求硬出 changeset，只能靠事后引擎拦截 | `--allow-reject --no-fallback` 下三家（DeepSeek / GLM / Kimi 限流间隔补跑）全部 **14/14 Layer 1 主动拒答 + 5/5 预期中文追问 + 2/2 正控通过** | `.eir_tmp/anomalies-llm-20261228/` · `.eir_tmp/anomalies-llm-kimi-20261228/` · `docs/07` API-47 |
+
+> **真实板意外收获（API-51，`BMS.epro2` 隔离副本，原工程未修改/未公开）**：在 6 页 4 层 `BMS` 板的活动页 `BQ7693`（59 器件 / 54 网络）上只读运行 `eir scaffold --review-draft` + `cases/change-review/run.py`（`23.2 ms`），`intent lint` **0/0**、`intent run` **159/159 PASS**，并实际抓出 2 组真实的「复制器件改值未改 MPN」不一致：`0805W8F2002T5E`（23 颗电阻，标称值 `10Ω–470kΩ` 及 `DNP~120R`）与 `FN21F104Z500PAG`（17 颗电容，标称值含 `100nF/0.1uF/1uF/10uF`）。
 
 | 验收项 | 结果 | 证据 |
 |---|---|---|
