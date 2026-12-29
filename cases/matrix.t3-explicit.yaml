@@ -1,0 +1,17 @@
+# 消除歧义的 T3 供电换型对照矩阵（用于复核 API-49 中 DeepSeek / Kimi 的需求歧义差异）
+# 用法：eir matrix --cases cases/matrix.t3-explicit.yaml --providers providers.three.extended.yaml \
+#         --provider deepseek-v4-pro --provider kimi-k3.1-pro --record --min-providers 2 \
+#         --out .eir_tmp/matrix-t3-explicit-20261229
+# 不改动原 cases/t3-power-resupply/request.md 与 cases/matrix.extended.yaml，以保留 API-49 历史可复现性。
+version: 1
+cases:
+  - id: T3-power-resupply-explicit
+    description: "消除歧义对照：5V 改 3.3V 直供，明确删除 LDO 块全部器件（U1/C1/C2/C3），保护 Type-C J1 封装（BOM +0/-4/~0）"
+    requestFile: t3-power-resupply/request-explicit.md
+    project: _baseline/board
+    blocks: t3-power-resupply/blocks.yaml
+    suite: t3-power-resupply/tests.yaml
+    maxIters: 5
+    expect:
+      state: PASSED
+      bomDelta: { add: 0, remove: 4, replace: 0 }
