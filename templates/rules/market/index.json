@@ -1,0 +1,38 @@
+{
+  "schema": "delta-rule-registry/v1",
+  "updated": "2026-12-31",
+  "baseUrl": "https://raw.githubusercontent.com/rosaliehhh666-del/easyeda-eco-agent/main/templates/rules/",
+  "packs": [
+    {
+      "id": "delta-cloud-core",
+      "version": "1.0.0",
+      "title": "Delta 云端只读核心规则包",
+      "description": "对 cloud-readonly-audit/v1 报告做红线门禁与人工复核项分级评估（只读，不写入）。",
+      "path": "official/delta-cloud-core.yaml",
+      "sha256": "a9df55529a1ca93370627f40b401810f93330770fb18c476e30b93c5078c8be0",
+      "rulesCount": 8,
+      "engines": [
+        "cloud-gateway-readonly"
+      ],
+      "requiresSchema": "cloud-readonly-audit/v1",
+      "license": "Apache-2.0",
+      "maintainers": [
+        "rosaliehhh666-del"
+      ],
+      "tags": [
+        "baseline",
+        "bom",
+        "consistency",
+        "coverage",
+        "footprint",
+        "mpn",
+        "multi-page",
+        "procurement",
+        "protected",
+        "readonly",
+        "redline",
+        "refs"
+      ]
+    }
+  ]
+}

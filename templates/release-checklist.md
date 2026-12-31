@@ -43,6 +43,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -N
 - [ ] 评估输出 `overall=pass` 且 `gate_failed=0`（`cloud.protected-refs.unchanged` 在无基线时为 `not_applicable`，属预期）
 - [ ] 对外口径与 `templates/dual-engine/engine-capabilities.yaml` 一致：本地 = 事务 / 三证 / 逐字节回滚 / 离线重放；云端 = 只读体检 / 基线对比 / 保护对象 / 修复预览
 - [ ] 未把 `review` 类候选（失步 / 同 MPN 多值 / 缺采购字段 / 重名位号）写成“缺陷”或“已修复”
+- [ ] 规则市场索引与静态页与规则包一致：`.\.venv\Scripts\python.exe scripts\rule_market.py build-index --updated <YYYY-MM-DD>` 后 `index.json` 无未提交差异；`scripts\rule_market.py build-page` 生成 `docs/rules-market.html` 无差异
+- [ ] 规则包安装校验可用：`scripts\rule_market.py install delta-cloud-core --dest .eir_tmp\rules-installed`（SHA-256 匹配；不写仓库）
+- [ ] 写入执行器保持默认禁用：`scripts\cloud_write_executor.py --plan <fix_plan.json> --project delta-temp-<...>` 干跑 `cloud_writes=0`；真实 `--execute --allow-write --confirm` 仅在用户明确同意的临时工程、且完成预检后使用
+- [ ] 未把“写入执行器已启用 / 云端已实测写入”写进对外表述（当前真实云写入未验证）
 
 ## 4. 分发材料离线校验（阶段四）
 
@@ -50,7 +54,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -N
 .\.venv\Scripts\python.exe scripts\check_v2_artifacts.py
 ```
 
-- [ ] `V2-ARTIFACTS OK`：许可证 / CONTRIBUTING / 双引擎模板 / 规则包 / 分发模板 / 文档索引 / manifest 视频 SHA 格式全部通过
+- [ ] `V2-ARTIFACTS OK`（11 项）：许可证 / CONTRIBUTING / 双引擎模板 / 规则包 / 规则市场索引与静态页 / 写入执行器门禁与未验证声明 / 分发模板 / 文档索引 / manifest 视频 SHA 格式 / 检查单全部通过
 - [ ] 分发文案中的 `<...>` 占位（视频链接、最终 tag、bundle SHA）在人工上传 / 发布后回填
 - [ ] 发布文案保留 `#嘉立创EDA AI生态热身赛`，且未出现 `engine-capabilities.yaml` 的 `claims.forbidden` 表述
 

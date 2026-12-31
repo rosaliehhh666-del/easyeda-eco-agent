@@ -1432,3 +1432,20 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   - `scripts/check_v2_artifacts.py`（只读离线，9 项：许可证/NOTICE、CONTRIBUTING、双引擎矩阵与 `docs/26` 边界句、audit-summary schema、官方规则包、分发模板及禁用表述扫描、`docs/27/28` README 索引、`release-manifest.json` 视频 SHA 格式、发版检查单）→ `V2-ARTIFACTS OK checks=9 failed=0`。
 - **单测与文档**：新增 `tests/test_rule_pack.py`（6 项）与 `tests/test_v2_artifacts.py`（4 项）；全量 **384 tests OK**。新增 `docs/27-双引擎与规则包规范.md`、`docs/28-分发材料与投稿更新.md`；README 索引与测试数字同步；`docs/26` §10 更新；`src/eir/` 冻结核心零改动。
 - **边界**：在线规则模板市场未建立（社区规则包经 PR 进入 `templates/rules/`）；规则谓词只能判断现有摘要字段；写入执行器未启用；云端只读链不提供事务/回滚；四支视频仍待上传、投稿链接待回填（`release-manifest.json` 仍 `status=candidate`、`final_tag=null`）。
+
+---
+
+## API-56 · 规则模板市场 v1 与受控写入执行器（默认禁用、未做真实云写入）（2026-12-31）
+
+- **规则市场 v1（已实测）**：
+  - 新增 `scripts/rule_market.py`（`build-index / list / search / info / install / build-page`）、`templates/rules/market/index.json`（`delta-rule-registry/v1`，1 个包 / 8 条规则，`sha256=a9df55529a1ca933…`）、`docs/rules-market.html`（自包含静态页，无外链脚本）、`tests/test_rule_market.py`（6 项）。
+  - 实测：`build-index --updated 2026-12-31` → `RULE-MARKET INDEX OK packs=1`；`build-page` → `RULE-MARKET PAGE OK packs=1`；`install delta-cloud-core --dest .eir_tmp/rules-installed` → `RULE-MARKET INSTALLED … sha256=a9df55529a1ca933`，重复执行 → `UNCHANGED`；`info` 输出 8 条规则与依赖 schema `cloud-readonly-audit/v1`。
+  - 单测 `test_rule_market.py` 6/6：索引派生与哈希一致、检索/详情、安装幂等 + 本地改动需 `--force`、篡改 SHA-256 拒绝安装（不落盘）、本地 HTTP 索引安装（`ThreadingHTTPServer` 127.0.0.1 临时端口）、静态页自包含且含包信息。未对公网 GitHub raw 做自动测试（避免测试依赖外网）；托管形态为静态索引，无独立后端/账号审核服务。
+- **受控写入执行器（代码与门禁完成；真实云写入未执行/未验证）**：
+  - 只读 API 探测（EDA 4.1.128）：`eda.sch_PrimitiveComponent.modify / getAll / get` 均为 `function`；`getAll` 在无活动原理图页时返回 `SCRIPT_ERROR（请先 openDocument 激活目标图页）`（未切页）。
+  - 新增 `scripts/cloud_write_executor.py`（`cloud-write-execution/v1` 报告）与 `tests/test_cloud_write_executor.py`（9 项）。门禁：仅 `delta-temp-*` 临时工程、须不同于计划源工程、计划须 `executed=false`、仅 `missing_procurement` 且仅 `supplierPart/manufacturerPart` 非空目标、`--execute` 必须同时给 `--allow-write` 与 `--confirm "EXECUTE <fingerprint12>"`。预检只读且 fail-closed（已有不同非空值即整次中止零写入）；写入逐项 `modify → save_document → 回读`；失败逆序做**属性级恢复**（含恢复空值）并回读，不是逐字节回滚、不是云端事务（`notATransaction=true`、`rollbackKind=property_level_restore_only`）。
+  - 真实计划门禁干跑（`fix-preview-live/fix_plan.json`，14 项）：`CLOUD-WRITE-EXECUTOR DRY-RUN executed=False aborted=False items=14 planned=14 already=0 verified=0 restored=0 cloud_writes=0 token='EXECUTE F2CD6D31536F'`，写入 `write_gate_dryrun.json`；未连接网关、零写入。
+  - **为什么未做真实云写入验证**：网关 `eda_project` 无 `delete_project` 动作；`create_project` 会在当前账号云端留下无法经网关清理的临时工程。真实执行须用户明确同意（接受在 EDA 界面手动删除临时工程）或改用可丢弃账号；且 `modify` 的参数结构与属性字段名（`supplierPart/supplierId` 等）需在临时工程校准。当前不对外宣称“写入执行器已启用/已实测”。
+  - 单测 9/9：干跑零写入返回令牌、非临时工程/与源工程同名/缺 `--allow-write`/令牌错误拒绝、非法计划拒绝、预检冲突整次中止、成功路径 2 项 modify+save+回读（`cloudWrites=4`）、`already_applied` 不重写、modify 失败逆序恢复、回读不一致触发原值恢复并回读通过。
+- **校验与文档**：`scripts/check_v2_artifacts.py` 扩展至 11 项（新增规则市场哈希/静态页、写入执行器门禁标记/未验证声明检查）→ `V2-ARTIFACTS OK checks=11 failed=0`；新增 `docs/29-规则模板市场.md`、`docs/30-写入执行器与整体升级说明.md`；同步 README 索引与测试数字（**400 passed**）、`docs/25`、`docs/26` §9–§10、`docs/27`、`docs/28`、`CONTRIBUTING.md`、`templates/release-checklist.md`；`src/eir/` 冻结核心零改动。
+- **视频评估（未改视频文件）**：既有四支视频内容仍准确（V2 补充片“写入执行器未启用”对应默认禁用、未真实验证）；建议不重剪，仅在 V2 补充片 B 站简介置顶更新说明（文案见 `docs/30` §3）；待真实临时工程验证通过并启用后再评估是否补 20–30 秒短片。

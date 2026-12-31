@@ -21,8 +21,22 @@
 .\.venv\Scripts\python.exe scripts\rule_pack.py validate
 .\.venv\Scripts\python.exe scripts\rule_pack.py evaluate --summary .eir_tmp\egw-probe\audit-all-pages-v3\audit_summary.json
 
+# 规则市场：列出索引 / 校验安装（安装到指定目录，不改仓库）
+.\.venv\Scripts\python.exe scripts\rule_market.py list
+.\.venv\Scripts\python.exe scripts\rule_market.py install delta-cloud-core --dest .eir_tmp\rules-installed
+
+# 写入执行器默认只做门禁干跑（不要对真实云工程执行 --execute）
+.\.venv\Scripts\python.exe scripts\cloud_write_executor.py --plan <fix_plan.json> --project delta-temp-selftest
+
 # 分发材料 / 双引擎口径离线校验
 .\.venv\Scripts\python.exe scripts\check_v2_artifacts.py
+```
+
+新增或修改 `templates/rules/` 下的规则包后，必须重新生成索引与静态页：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\rule_market.py build-index --updated <YYYY-MM-DD>
+.\.venv\Scripts\python.exe scripts\rule_market.py build-page
 ```
 
 ## 红线
@@ -36,6 +50,6 @@
 ## PR 描述最小内容
 
 - 改了什么、为什么（链接到事实或 issue）；
-- 验证命令与结果（例如 `384 tests OK`、`RULE-PACK VALID`、`V2-ARTIFACTS OK`）；
+- 验证命令与结果（例如 `400 tests OK`、`RULE-PACK VALID`、`V2-ARTIFACTS OK`）；
 - 是否触碰 `src/eir/` 冻结核心（是/否）；
 - 是否引入新的对外口径（是/否；是则同步 `templates/dual-engine/engine-capabilities.yaml` 与 `docs/26`）。

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delta · 规则模板市场（只读规则包）</title>
+<style>
+:root { --bg:#f6f7f9; --card:#ffffff; --ink:#1c2430; --muted:#5b6777; --line:#dde2ea; --acc:#0b63c5; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+main { max-width:920px; margin:0 auto; padding:32px 20px 48px; }
+h1 { margin:0 0 6px; font-size:26px; }
+.sub { color:var(--muted); margin:0 0 22px; }
+.banner { background:#fff8e6; border:1px solid #ecd9a6; border-radius:8px; padding:10px 14px; color:#5a4716; margin-bottom:22px; font-size:13.5px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; }
+.head { display:flex; justify-content:space-between; gap:12px; align-items:baseline; }
+h2 { margin:0; font-size:18px; }
+.ver { color:var(--acc); font-weight:600; }
+.id { color:var(--muted); margin:4px 0 8px; font-size:13.5px; }
+.desc { margin:0 0 10px; }
+.tags { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.tag { background:#eef4fc; color:#0b4f9c; border-radius:999px; padding:2px 9px; font-size:12px; }
+.meta { color:var(--muted); font-size:13px; margin:4px 0; }
+pre { background:#0f1720; color:#dbe7f3; border-radius:8px; padding:10px 12px; overflow-x:auto; font-size:12.5px; margin:10px 0 0; }
+code { font-family:Consolas,"SFMono-Regular",monospace; }
+footer { color:var(--muted); font-size:12.5px; margin-top:24px; border-top:1px solid var(--line); padding-top:12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Delta · 规则模板市场</h1>
+  <p class="sub">声明式只读规则包索引 ｜ 更新日期：2026-12-31 ｜ 共 1 个包</p>
+  <div class="banner">规则包只对 <code>audit_summary.json</code> 已有字段做确定性谓词判断，不执行代码、不写入工程、不新增检查算法；所有候选均需工程师人工确认。索引为静态 JSON（<code>templates/rules/market/index.json</code>），可经 GitHub raw / 任意静态托管在线读取；本页自包含、无外链脚本。</div>
+  <section class="card">
+  <div class="head"><h2>Delta 云端只读核心规则包</h2><span class="ver">v1.0.0</span></div>
+  <p class="id"><code>delta-cloud-core</code> · 8 条规则 · Apache-2.0</p>
+  <p class="desc">对 cloud-readonly-audit/v1 报告做红线门禁与人工复核项分级评估（只读，不写入）。</p>
+  <div class="tags"><span class="tag">baseline</span><span class="tag">bom</span><span class="tag">consistency</span><span class="tag">coverage</span><span class="tag">footprint</span><span class="tag">mpn</span><span class="tag">multi-page</span><span class="tag">procurement</span><span class="tag">protected</span><span class="tag">readonly</span><span class="tag">redline</span><span class="tag">refs</span></div>
+  <p class="meta">引擎：cloud-gateway-readonly ｜ 依赖摘要：<code>cloud-readonly-audit/v1</code></p>
+  <p class="meta">SHA-256：<code>a9df55529a1ca933…</code>（安装时校验完整值）</p>
+  <pre>python scripts/rule_market.py install delta-cloud-core --dest .eir_tmp/rules-installed</pre>
+</section>
+  <footer>由 <code>scripts/rule_market.py build-page</code> 生成 ｜ 校验：<code>python scripts/rule_market.py list --json</code> ｜ 边界：云端只读链不提供云端事务/回滚；写入执行器默认禁用。</footer>
+</main>
+</body>
+</html>

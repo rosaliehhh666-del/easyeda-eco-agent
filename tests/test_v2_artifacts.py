@@ -22,7 +22,7 @@ class CheckV2ArtifactsTest(unittest.TestCase):
         failed = [c for c in report["checks"] if not c["ok"]]
         self.assertEqual(failed, [], f"failed checks: {failed}")
         self.assertTrue(report["ok"])
-        self.assertEqual(report["counts"]["checks"], 9)
+        self.assertEqual(report["counts"]["checks"], 11)
         ids = {c["id"] for c in report["checks"]}
         for cid in (
             "license-and-notice",
@@ -30,6 +30,8 @@ class CheckV2ArtifactsTest(unittest.TestCase):
             "rule-pack",
             "distribution-templates",
             "manifest-videos",
+            "rules-market",
+            "write-executor",
         ):
             self.assertIn(cid, ids)
 
@@ -62,6 +64,33 @@ class CheckV2ArtifactsTest(unittest.TestCase):
             check = mod._check_dual_engine(root)
             self.assertFalse(check["ok"])
             self.assertIn("cloud.byte_rollback must be false", check["detail"])
+
+    def test_tampered_market_index_is_detected(self):
+        mod = _load_mod()
+        import json
+        import shutil
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            market = root / "templates" / "rules" / "market"
+            official = root / "templates" / "rules" / "official"
+            market.mkdir(parents=True)
+            official.mkdir(parents=True)
+            shutil.copy2(ROOT / "templates" / "rules" / "market" / "index.json", market / "index.json")
+            shutil.copy2(
+                ROOT / "templates" / "rules" / "official" / "delta-cloud-core.yaml",
+                official / "delta-cloud-core.yaml",
+            )
+            (root / "docs").mkdir()
+            shutil.copy2(ROOT / "docs" / "rules-market.html", root / "docs" / "rules-market.html")
+            (root / "scripts").mkdir()
+            shutil.copy2(ROOT / "scripts" / "rule_market.py", root / "scripts" / "rule_market.py")
+            index = json.loads((market / "index.json").read_text(encoding="utf-8"))
+            index["packs"][0]["sha256"] = "0" * 64
+            (market / "index.json").write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+            check = mod._check_rules_market(root)
+            self.assertFalse(check["ok"])
+            self.assertIn("sha256 mismatch", check["detail"])
 
     def test_forbidden_phrase_and_bad_manifest_sha_detected(self):
         mod = _load_mod()

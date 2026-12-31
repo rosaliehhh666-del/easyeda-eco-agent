@@ -201,7 +201,12 @@ def _check_docs_index(root: Path) -> dict[str, Any]:
     if not readme.is_file():
         return _check("docs-index", False, "README.md missing")
     readme_text = _read(readme)
-    for num, title_kw in (("27", "双引擎"), ("28", "分发")):
+    for num, title_kw in (
+        ("27", "双引擎"),
+        ("28", "分发"),
+        ("29", "规则模板市场"),
+        ("30", "写入执行器"),
+    ):
         matches = sorted((root / "docs").glob(f"{num}-*.md"))
         if not matches:
             problems.append(f"docs/{num}-*.md missing")
@@ -210,7 +215,65 @@ def _check_docs_index(root: Path) -> dict[str, Any]:
             problems.append(f"README index does not list {matches[0].name}")
         if title_kw not in matches[0].name:
             problems.append(f"docs/{num} filename should mention {title_kw}")
-    return _check("docs-index", not problems, "; ".join(problems) or "README indexes docs/27 and docs/28")
+    return _check("docs-index", not problems, "; ".join(problems) or "README indexes docs/27–docs/30")
+
+
+def _check_rules_market(root: Path) -> dict[str, Any]:
+    problems: list[str] = []
+    index_path = root / "templates" / "rules" / "market" / "index.json"
+    rules_dir = root / "templates" / "rules"
+    script = root / "scripts" / "rule_market.py"
+    page = root / "docs" / "rules-market.html"
+    for path, label in ((index_path, "templates/rules/market/index.json"), (script, "scripts/rule_market.py"), (page, "docs/rules-market.html")):
+        if not path.is_file():
+            problems.append(f"{label} missing")
+    if index_path.is_file():
+        try:
+            registry = json.loads(_read(index_path))
+        except Exception as exc:  # noqa: BLE001
+            registry = {}
+            problems.append(f"market index invalid JSON: {exc}")
+        if registry.get("schema") != "delta-rule-registry/v1":
+            problems.append("market index schema != delta-rule-registry/v1")
+        packs = registry.get("packs") or []
+        if not packs:
+            problems.append("market index has no packs")
+        for pack in packs:
+            pack_path = rules_dir / str(pack.get("path") or "")
+            if not pack_path.is_file():
+                problems.append(f"pack file missing: {pack.get('path')}")
+                continue
+            import hashlib
+
+            actual = hashlib.sha256(pack_path.read_bytes()).hexdigest()
+            if actual != str(pack.get("sha256") or "").lower():
+                problems.append(f"sha256 mismatch for {pack.get('id')} (re-run rule_market.py build-index)")
+            if page.is_file() and str(pack.get("id")) not in _read(page):
+                problems.append(f"static market page does not list {pack.get('id')}")
+    return _check("rules-market", not problems, "; ".join(problems) or "registry, checksum, installer and static page ok")
+
+
+def _check_write_executor(root: Path) -> dict[str, Any]:
+    script = root / "scripts" / "cloud_write_executor.py"
+    tests = root / "tests" / "test_cloud_write_executor.py"
+    doc = root / "docs" / "30-写入执行器与整体升级说明.md"
+    problems: list[str] = []
+    if not script.is_file():
+        problems.append("scripts/cloud_write_executor.py missing")
+    else:
+        text = _read(script)
+        for needle in ("delta-temp-", "property_level_restore_only", "notATransaction", "--allow-write"):
+            if needle not in text:
+                problems.append(f"executor missing safeguard marker '{needle}'")
+    if not tests.is_file():
+        problems.append("tests/test_cloud_write_executor.py missing")
+    if not doc.is_file() or "未执行" not in _read(doc):
+        problems.append("docs/30 missing or does not state real write is unverified")
+    return _check(
+        "write-executor",
+        not problems,
+        "; ".join(problems) or "executor present with guardrails; docs state real cloud write unverified (disabled by default)",
+    )
 
 
 def _check_manifest_videos(root: Path) -> dict[str, Any]:
@@ -243,7 +306,19 @@ def _check_release_checklist(root: Path) -> dict[str, Any]:
     if not path.is_file():
         return _check("release-checklist", False, "templates/release-checklist.md missing")
     text = _read(path)
-    missing = [kw for kw in ("cloud_readonly_audit.py", "cloud_fix_preview.py", "rule_pack.py", "check_v2_artifacts.py", "红线") if kw not in text]
+    missing = [
+        kw
+        for kw in (
+            "cloud_readonly_audit.py",
+            "cloud_fix_preview.py",
+            "rule_pack.py",
+            "rule_market.py",
+            "cloud_write_executor.py",
+            "check_v2_artifacts.py",
+            "红线",
+        )
+        if kw not in text
+    ]
     return _check("release-checklist", not missing, "missing: " + ", ".join(missing) if missing else "checklist covers V1+V2 commands and red lines")
 
 
@@ -257,6 +332,8 @@ def run_checks(root: Path | None = None) -> dict[str, Any]:
         _check_rule_pack(base),
         _check_distribution(base),
         _check_docs_index(base),
+        _check_rules_market(base),
+        _check_write_executor(base),
         _check_manifest_videos(base),
         _check_release_checklist(base),
     ]
