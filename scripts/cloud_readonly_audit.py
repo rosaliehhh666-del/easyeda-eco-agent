@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Read-only cloud project audit via easyeda-gateway (V2 Scheme A).
 
-Reads a Protel2 netlist (either live via `bridge.mjs call eda_check get_netlist`
-or offline from a saved JSON/text file), parses it into a `snapshot/v1`-compatible
+Reads the Protel2 netlist of the currently active schematic page (live via
+`bridge.mjs call eda_check get_netlist`; empirically page-scoped, NOT whole project)
+or offline from a saved JSON/text file, parses it into a `snapshot/v1`-compatible
 read-only snapshot WITHOUT switching tabs or writing to the cloud project, and
 flags basic cross-layer footprint/3D-model/supplier-footprint desync candidates.
+Multi-page coverage requires per-page iteration (open_page) and is not implemented yet.
 
 Zero modifications to frozen `src/eir/` core files.
 """
@@ -235,7 +237,7 @@ def _build_html_report(summary: dict[str, Any]) -> str:
 <table><thead><tr><th>MPN</th><th>数量</th><th>位号（前 12 个）</th><th>出现的标称值</th></tr></thead><tbody>{mpn_rows}</tbody></table></section>
 <section><h2>3. 缺失采购字段（MPN / 立创料号）</h2>
 <table><thead><tr><th>位号</th><th>值</th><th>封装</th><th>缺失字段</th></tr></thead><tbody>{miss_rows}</tbody></table></section>
-<footer>说明：本报告由 <code>scripts/cloud_readonly_audit.py</code> 只读生成（零云端写入、零切页签）。所有候选项均需工程师复核确认，不代表自动判定电气等效或替代料可用性。</footer>
+<footer>说明：本报告由 <code>scripts/cloud_readonly_audit.py</code> 只读生成（零云端写入、零切页签）。<strong>覆盖范围：当前激活原理图页</strong>（实测 <code>get_netlist</code> 按活动页返回，非全工程 7 页；跨页全工程覆盖需后续逐页迭代）。所有候选项均需工程师复核确认，不代表自动判定电气等效或替代料可用性。</footer>
 </div></body></html>
 """
 
@@ -319,6 +321,9 @@ def main(argv: list[str] | None = None) -> int:
         "cloudWrites": 0,
         "projectName": project_name,
         "pagesCount": len(pages_summary),
+        "scope": "active_schematic_page",
+        "schematicPages": sum(1 for p in pages_summary if p.get("type") == "sch"),
+        "pcbDocs": sum(1 for p in pages_summary if p.get("type") == "pcb"),
         "components": len(snapshot["components"]),
         "nets": len(snapshot["nets"]),
         "netlistSha256": hashlib.sha256(netlist_text.encode("utf-8")).hexdigest(),
@@ -333,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
     html_path = out_dir / "audit_report.html"
     html_path.write_text(_build_html_report(summary), encoding="utf-8")
     print(
-        f"CLOUD-READONLY-AUDIT OK components={summary['components']} "
+        f"CLOUD-READONLY-AUDIT OK scope=active_schematic_page components={summary['components']} "
         f"nets={summary['nets']} desync_candidates={summary['desyncCandidatesCount']} "
         f"mpn_value_candidates={summary['mpnValueCandidatesCount']} "
         f"missing_procurement={summary['missingProcurementCount']} out={out_dir}"

@@ -1392,3 +1392,14 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   4. `eda_check get_netlist` → **全工程** Protel2 网表 7,158 字符、`empty=false`，含 `DESIGNATOR / FOOTPRINT / PARTTYPE / DESCRIPTION / Device`（例：`BAT1` 封装 `BAT-SMD_BH-18650-B5BA016`）。
 - **能力与限制（读 bridge.mjs 的 action 枚举）**：`eda_project` 仅 `get_status / list_projects / create_project / open_project / open_page / save_document / close_document`（**无历史/回滚/备份 API**）；`eda_schematic` 仅 `get_snapshot / place_component / move_components / add_wires / add_net_label / add_net_flag / set_page_size / set_designator / delete_primitives / import_changes`（**无“改 value/属性”语义动作**，需 `eda_call`/`eda_script` 兜底）；`eda_check` 仅 `get_netlist / run_drc / get_unrouted`。网关 README 明确“桥接不做审批、不做权限模式”；浏览器 runtime 多项动作 `UNSUPPORTED_IN_BROWSER`。
 - **结论**：“云端**只读**验收/审查”可直接落地（全页快照 + 全网表 → diff/约束校验报告，零写入，低风险，建议作为第一个升级增量 A）；“云端**写入** + 校验”只能作为实验性副本方案（B，且非逐字节回滚）；用网关重写离线事务核心（C）**不做**。本轮未写入云工程、未改仓库核心；探针文件在 `.eir_tmp/egw-probe/sch_snapshot.json` 与 `netlist.json`。
+
+---
+
+## API-53 · V2 方案 A 复核：云端只读体检脚本落地，实测范围为“当前活动页”（2026-12-31）
+
+- **提交**：`308acaf`（`scripts/cloud_readonly_audit.py` 230 行 + `tests/test_cloud_readonly_audit.py` 143 行）；`8eca277`（增 HTML 报告、同 MPN 多值检查、缺采购字段检查与 `scripts/cloud_audit.ps1` 启动器）。`src/eir/` 核心零改动（相对 `9f6a41b` 仍仅 `cli/llm_provider/matrix/planner/scaffold` 有增量或新增）。
+- **单测**：全量 **369 tests OK**（本机无 Key 环境）；`tests.test_cloud_readonly_audit` **4/4 OK**。
+- **离线复跑**：`python scripts/cloud_readonly_audit.py --netlist-file .eir_tmp/egw-probe/netlist.json --out .eir_tmp/egw-probe/audit-offline` → `CLOUD-READONLY-AUDIT OK scope=active_schematic_page components=8 nets=7 desync_candidates=0 mpn_value_candidates=0 missing_procurement=4`；产物 `cloud_snapshot.json / audit_summary.json / audit_report.html`，`cloudWrites=0`。
+- **实时只读复跑**（经运行中的 gateway）：`--live` 仅调用 `eda_project get_status` 与 `eda_check get_netlist`；`audit_summary.json`：`mode=live`、`projectName=Rosalier/BMS 主控板`、`cloudWrites=0`、`components=8`、`nets=7`、`desyncCandidatesCount=0`、`mpnValueCandidatesCount=0`、`missingProcurementCount=4`（J1–J4 `HDR-M-2.54_1x1` 缺 `Manufacturer Part`）。
+- **范围更正（重要）**：实测 `eda_check get_netlist` 返回的是**当前活动页**（P1：BAT1/BAT2/CN1/J1–J4/SW2，8 器件 / 7 网络 CELL1–CELL6+GND，与 `get_snapshot` 的 P1 器件集合一致），**不是全工程 7 页**。因此原“1 次 get_netlist 覆盖全工程、零切页完成全工程审查”的说法不成立；方案 A 当前等价于**“当前活动原理图页只读体检”**。脚本摘要已补 `scope=active_schematic_page / schematicPages / pcbDocs`，docstring、HTML 报告 footer 与单测同步标注；`pagesCount=10` 为 `get_status` 的 7 原理图页 + 3 PCB 总数，不是 10 个原理图页。
+- **未做**：`eda_export export_netlist` 全工程格式评估、逐页 `open_page` 迭代（会切换用户页签）；在实现前不得对外宣称“全工程只读验收”。
