@@ -132,6 +132,13 @@
       "uploaded": false,
       "url": null,
       "optional": true
+    },
+    {
+      "file": "easyeda-eco-agent-demo-v2-cloud-audit.mp4",
+      "sha256": "089D74D209429EF8D278D7C5793512E1C7B7CCA877AEF9F1849F8A98759AAE5B",
+      "uploaded": false,
+      "url": null,
+      "optional": true
     }
   ],
   "bundle": {
