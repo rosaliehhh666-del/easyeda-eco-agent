@@ -32,6 +32,10 @@
 .\.venv\Scripts\python.exe scripts\signoff_pack.py --audit-dir .eir_tmp\cloud-audit-latest --out-dir .eir_tmp\signoff-packs --offline
 .\.venv\Scripts\python.exe scripts\cloud_selection_audit.py --netlist-file <netlist.json> --refs C8,C9
 
+# V2.2 本地桥（仅 127.0.0.1:49810；启动后终端打印一次性 6 位配对码）
+.\.venv\Scripts\python.exe scripts\delta_local_bridge.py --audit-dir .eir_tmp\cloud-audit-latest
+# 浏览器打开 http://127.0.0.1:49810/ 输入配对码 -> /report 每行出现「在 EDA 中定位」
+
 # 分发材料 / 双引擎口径离线校验
 .\.venv\Scripts\python.exe scripts\check_v2_artifacts.py
 ```
@@ -54,6 +58,6 @@
 ## PR 描述最小内容
 
 - 改了什么、为什么（链接到事实或 issue）；
-- 验证命令与结果（例如 `413 tests OK`、`RULE-PACK VALID`、`V2-ARTIFACTS OK`）；
+- 验证命令与结果（例如 `422 tests OK`、`RULE-PACK VALID`、`V2-ARTIFACTS OK`）；
 - 是否触碰 `src/eir/` 冻结核心（是/否）；
 - 是否引入新的对外口径（是/否；是则同步 `templates/dual-engine/engine-capabilities.yaml` 与 `docs/26`）。

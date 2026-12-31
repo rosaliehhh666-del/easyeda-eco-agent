@@ -1,0 +1,64 @@
+{
+	"name": "delta-eco-agent",
+	"uuid": "99aa5ad773991b8852a1365e370ba519",
+	"displayName": "Delta · 原理图改版助手",
+	"description": "Delta 本地只读桥的扩展菜单入口：一键只读体检、只读修复预览、导出签核包、规则模板市场、报告定位配对。所有操作只读；不写入云工程、不自动下单、不做 PCB 同步。",
+	"version": "0.1.0",
+	"publisher": "rosaliehhh666-del",
+	"engines": {
+		"eda": "^4.0.0"
+	},
+	"license": "Apache-2.0",
+	"repository": {
+		"type": "github",
+		"url": "https://github.com/rosaliehhh666-del/easyeda-eco-agent"
+	},
+	"categories": [
+		"Schematic",
+		"Other"
+	],
+	"keywords": [
+		"Delta",
+		"ECO",
+		"readonly-audit",
+		"signoff"
+	],
+	"images": {
+		"logo": "./images/logo.png"
+	},
+	"homepage": "https://github.com/rosaliehhh666-del/easyeda-eco-agent",
+	"bugs": "https://github.com/rosaliehhh666-del/easyeda-eco-agent/issues",
+	"activationEvents": {},
+	"entry": "./dist/index",
+	"dependentExtensions": {},
+	"headerMenus": {
+		"home": [
+			{
+				"id": "delta-menu-home",
+				"title": "Delta",
+				"menuItems": [
+					{ "id": "delta-pair", "title": "配对本机服务…", "registerFn": "deltaPair" },
+					{ "id": "delta-audit", "title": "一键只读体检", "registerFn": "deltaAudit" },
+					{ "id": "delta-fix-preview", "title": "只读修复预览", "registerFn": "deltaFixPreview" },
+					{ "id": "delta-signoff", "title": "导出签核包", "registerFn": "deltaSignoff" },
+					{ "id": "delta-market", "title": "规则模板市场", "registerFn": "deltaRulesMarket" },
+					{ "id": "delta-about", "title": "关于 / 边界", "registerFn": "deltaAbout" }
+				]
+			}
+		],
+		"sch": [
+			{
+				"id": "delta-menu-sch",
+				"title": "Delta",
+				"menuItems": [
+					{ "id": "delta-pair", "title": "配对本机服务…", "registerFn": "deltaPair" },
+					{ "id": "delta-audit", "title": "一键只读体检", "registerFn": "deltaAudit" },
+					{ "id": "delta-fix-preview", "title": "只读修复预览", "registerFn": "deltaFixPreview" },
+					{ "id": "delta-signoff", "title": "导出签核包", "registerFn": "deltaSignoff" },
+					{ "id": "delta-market", "title": "规则模板市场", "registerFn": "deltaRulesMarket" },
+					{ "id": "delta-about", "title": "关于 / 边界", "registerFn": "deltaAbout" }
+				]
+			}
+		]
+	}
+}

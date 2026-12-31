@@ -208,21 +208,21 @@ def _render_html(preview: dict[str, Any]) -> str:
             cand = i.get("candidates") or []
             cand_txt = "; ".join(f"{x.get('name')} / {x.get('supplierId')} / {x.get('footprint')}" for x in cand[:3]) or "—"
             rows.append(
-                f"<tr><td><code>{esc(i.get('ref'))}</code></td><td>{esc(i.get('page'))}</td>"
+                f"<tr data-ref=\"{esc(i.get('ref'))}\" data-page=\"{esc(i.get('page'))}\"><td><code>{esc(i.get('ref'))}</code></td><td>{esc(i.get('page'))}</td>"
                 f"<td>{esc(i.get('value'))}</td><td>{esc(i.get('footprint'))}</td>"
                 f"<td>缺 {esc(', '.join(i.get('missingFields') or []))}</td>"
                 f"<td>{esc(i.get('status'))}</td><td>{esc(cand_txt)}</td></tr>"
             )
         elif i["kind"] == "mpn_value_mismatch":
             rows.append(
-                f"<tr><td><code>{esc(i.get('manufacturerPart'))}</code></td><td>—</td><td>"
+                f"<tr data-refs=\"{esc(' '.join((i.get('refs') or [])[:24]))}\"><td><code>{esc(i.get('manufacturerPart'))}</code></td><td>—</td><td>"
                 f"{esc(', '.join(i.get('values') or []))}</td><td>—</td>"
                 f"<td>同 MPN 多值（{len(i.get('refs') or [])} 个位号）</td>"
                 f"<td>{esc(i.get('status'))}</td><td>{esc(i.get('reason'))}</td></tr>"
             )
         else:
             rows.append(
-                f"<tr><td><code>{esc(', '.join((i.get('refs') or [])[:8]))}{'…' if (i.get('count') or 0) > 8 else ''}</code></td>"
+                f"<tr data-refs=\"{esc(' '.join((i.get('refs') or [])[:24]))}\" data-page=\"{esc(i.get('page'))}\"><td><code>{esc(', '.join((i.get('refs') or [])[:8]))}{'…' if (i.get('count') or 0) > 8 else ''}</code></td>"
                 f"<td>{esc(i.get('page'))}</td><td>—</td><td>{esc(i.get('footprint'))}</td>"
                 f"<td>失步候选 {esc(i.get('count'))} : vs 3D {esc(i.get('model3DTitle'))} / supplier {esc(i.get('supplierFootprint'))}</td>"
                 f"<td>{esc(i.get('status'))}</td><td>{esc(i.get('reason'))}</td></tr>"

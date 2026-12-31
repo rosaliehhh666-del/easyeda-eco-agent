@@ -22,7 +22,7 @@ class CheckV2ArtifactsTest(unittest.TestCase):
         failed = [c for c in report["checks"] if not c["ok"]]
         self.assertEqual(failed, [], f"failed checks: {failed}")
         self.assertTrue(report["ok"])
-        self.assertEqual(report["counts"]["checks"], 13)
+        self.assertEqual(report["counts"]["checks"], 15)
         ids = {c["id"] for c in report["checks"]}
         for cid in (
             "license-and-notice",
@@ -34,6 +34,8 @@ class CheckV2ArtifactsTest(unittest.TestCase):
             "write-executor",
             "signoff-pack",
             "selection-audit",
+            "local-bridge",
+            "extension-package",
         ):
             self.assertIn(cid, ids)
 
@@ -73,10 +75,16 @@ class CheckV2ArtifactsTest(unittest.TestCase):
             root = Path(td)
             signoff = mod._check_signoff_pack(root)
             selection = mod._check_selection_audit(root)
+            bridge = mod._check_local_bridge(root)
+            extension = mod._check_extension_package(root)
             self.assertFalse(signoff["ok"])
             self.assertIn("signoff_pack.py missing", signoff["detail"])
             self.assertFalse(selection["ok"])
             self.assertIn("cloud_selection_audit.py missing", selection["detail"])
+            self.assertFalse(bridge["ok"])
+            self.assertIn("delta_local_bridge.py missing", bridge["detail"])
+            self.assertFalse(extension["ok"])
+            self.assertIn("extension.json missing", extension["detail"])
 
     def test_tampered_market_index_is_detected(self):
         mod = _load_mod()

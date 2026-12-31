@@ -80,8 +80,12 @@ def _make_audit_dir(root: Path, **summary_overrides) -> Path:
 
 
 class FakeOps:
-    def __init__(self):
+    def __init__(self, project_name="Mock/BMS"):
         self.calls = ["eda_script", "eda_script", "eda_check"]
+        self.project_name = project_name
+
+    def get_project_status(self):
+        return {"project": {"name": self.project_name, "friendlyName": self.project_name.split("/")[-1]}}
 
     def get_netlist(self):
         return "PROTEL NETLIST 2.0\n"
@@ -181,6 +185,31 @@ class SignoffPackTest(unittest.TestCase):
             self.assertIn("Designator", bom)
             self.assertIn("C8", bom)
             self.assertIn("J1", bom)
+
+    def test_project_mismatch_is_rejected_by_default(self):
+        mod = _load_mod()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            audit_dir = _make_audit_dir(root)
+            ops = FakeOps(project_name="Rosalier/other-project")
+            with self.assertRaises(mod.SignoffError) as cm:
+                mod.build_signoff_pack(audit_dir, root / "packs", ops=ops)
+            self.assertIn("differs from audit summary project", str(cm.exception))
+            # diagnostic-only override builds a pack clearly marked as mismatch (not valid for signoff)
+            res = mod.build_signoff_pack(
+                audit_dir,
+                root / "packs2",
+                ops=FakeOps(project_name="Rosalier/other-project"),
+                allow_project_mismatch=True,
+                now=datetime(2026, 12, 31, 17, 0, 0, tzinfo=timezone.utc),
+            )
+            self.assertTrue(res["manifest"]["scopeMismatch"]["detected"])
+            self.assertTrue(res["manifest"]["scopeMismatch"]["allowed"])
+            with zipfile.ZipFile(res["zipPath"]) as zf:
+                exceptions = zf.read("signoff-20261231-170000/exceptions.md").decode("utf-8")
+                readme = zf.read("signoff-20261231-170000/README.txt").decode("utf-8")
+            self.assertIn("范围不一致警告", exceptions)
+            self.assertIn("范围不一致警告", readme)
 
     def test_readonly_redline_is_enforced(self):
         mod = _load_mod()

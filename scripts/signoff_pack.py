@@ -38,7 +38,7 @@ DEFAULT_BRIDGE = Path.home() / ".easyeda-gateway" / "bridge.mjs"
 DEFAULT_RULES = ROOT / "templates" / "rules" / "official"
 DEFAULT_OUT = ROOT / ".eir_tmp" / "signoff-packs"
 PACK_SCHEMA = "signoff-pack/v1"
-ALLOWED_GATEWAY_TOOLS = {"eda_context", "eda_script", "eda_check"}
+ALLOWED_GATEWAY_TOOLS = {"eda_context", "eda_script", "eda_check", "eda_project"}
 
 
 class SignoffError(RuntimeError):
@@ -122,6 +122,11 @@ class BridgeSignoffOps:
         data = self._call("eda_context", {})
         return data if isinstance(data, dict) else {}
 
+    def get_project_status(self) -> dict[str, Any]:
+        # Read-only: hardcoded get_status action only (never save_document / open_page).
+        data = self._call("eda_project", {"action": "get_status"})
+        return data if isinstance(data, dict) else {}
+
     def get_netlist(self) -> str:
         return self._script_text(
             "const f = await eda.sch_ManufactureData.getNetlistFile('delta_signoff', 'Protel2');\n"
@@ -171,10 +176,18 @@ def _write_csv_from_snapshot(snapshot: dict[str, Any], target: Path) -> int:
     return len(comps)
 
 
-def _build_exceptions_md(summary: dict[str, Any], rule_eval: dict[str, Any], project_name: str, stamp: str) -> str:
+def _build_exceptions_md(
+    summary: dict[str, Any], rule_eval: dict[str, Any], project_name: str, stamp: str, scope_mismatch: dict[str, Any] | None = None
+) -> str:
     lines: list[str] = []
     lines.append(f"# 发版前异常确认单（签核包） · {project_name}")
     lines.append("")
+    if scope_mismatch and scope_mismatch.get("detected"):
+        lines.append(
+            f"> **范围不一致警告（已人工允许）**：体检目录来自 `{scope_mismatch.get('auditProject')}`，"
+            f"实时读取来自 `{scope_mismatch.get('liveProject')}`；本包不能作为单一工程的签核依据。"
+        )
+        lines.append("")
     lines.append(f"- 生成时间：{stamp}")
     lines.append(f"- 体检模式：{summary.get('mode')} ｜ 范围：{summary.get('scope')} ｜ 页数：{summary.get('pagesAudited', 1)} ｜ 文档数：{summary.get('schematicDocsAudited', 1)}")
     lines.append(f"- 只读：{summary.get('readOnly')} ｜ cloudWrites：{summary.get('cloudWrites')}")
@@ -271,10 +284,25 @@ def _build_readme(manifest: dict[str, Any], summary: dict[str, Any]) -> str:
     for item in manifest.get("items") or []:
         if item.get("status") != "included":
             lines.append(f"  - {item.get('file') or item.get('key')}: {item.get('status')} · {item.get('note') or item.get('reason') or ''}")
+    mismatch = manifest.get("scopeMismatch") or {}
+    if mismatch.get("detected"):
+        lines.append("")
+        lines.append(
+            f"!! 范围不一致警告：体检来自 {mismatch.get('auditProject')}；实时读取来自 {mismatch.get('liveProject')}；"
+            "本包仅供排查，不能作为单一工程签核依据。"
+        )
     lines.append("")
     lines.append("红线：只读产出；不提供云端事务/回滚；候选与规则命中均为待人工确认；不自动下单、不自动写入、不做 PCB 同步。")
     lines.append("")
     return "\n".join(lines) + "\n"
+
+
+def _extract_project_name(status: Any) -> str:
+    if isinstance(status, dict):
+        proj = status.get("project")
+        if isinstance(proj, dict):
+            return str(proj.get("name") or proj.get("friendlyName") or "").strip()
+    return ""
 
 
 def build_signoff_pack(
@@ -285,6 +313,7 @@ def build_signoff_pack(
     ops: Any = None,
     now: datetime | None = None,
     rules_path: Path = DEFAULT_RULES,
+    allow_project_mismatch: bool = False,
 ) -> dict[str, Any]:
     audit_dir = Path(audit_dir)
     out_dir = Path(out_dir)
@@ -296,6 +325,32 @@ def build_signoff_pack(
         raise SignoffError("audit_summary.json is not cloud-readonly-audit/v1")
     if summary.get("readOnly") is not True or summary.get("cloudWrites") != 0:
         raise SignoffError("audit summary violates read-only red line (readOnly must be true, cloudWrites must be 0)")
+
+    # Live signoff must refer to the same cloud project as the audit summary (fail closed).
+    scope_mismatch: dict[str, Any] = {
+        "detected": False,
+        "auditProject": summary.get("projectName"),
+        "liveProject": None,
+        "allowed": bool(allow_project_mismatch),
+    }
+    if ops is not None:
+        try:
+            status = ops.get_project_status()
+        except Exception as exc:  # noqa: BLE001
+            raise SignoffError(f"cannot verify live project identity (get_status failed): {exc}") from exc
+        live_project = _extract_project_name(status)
+        scope_mismatch["liveProject"] = live_project
+        audit_project = str(summary.get("projectName") or "").strip()
+        if not live_project:
+            raise SignoffError("cannot determine active cloud project name from gateway get_status; refusing to build a live signoff pack")
+        if audit_project and live_project != audit_project:
+            scope_mismatch["detected"] = True
+            if not allow_project_mismatch:
+                raise SignoffError(
+                    f"live project '{live_project}' differs from audit summary project '{audit_project}'; "
+                    "run the read-only audit on the active project first, or pass --allow-project-mismatch"
+                )
+
     when = now or datetime.now(timezone.utc)
     stamp = _stamp(when)
     pack_name = f"signoff-{stamp}"
@@ -409,7 +464,7 @@ def build_signoff_pack(
     record("manufacturing/schematic.pdf", "skipped", "gateway:eda_export", "not attempted in v1: desktop export path returned SAVE_FAILED in probe", key="pdf")
 
     # 4) exceptions sheet
-    exceptions_md = _build_exceptions_md(summary, rule_eval, proj, stamp)
+    exceptions_md = _build_exceptions_md(summary, rule_eval, proj, stamp, scope_mismatch)
     (staging / "exceptions.md").write_text(exceptions_md, encoding="utf-8")
     record("exceptions.md", "included", "generated", "pending-confirmation sheet; signoff fields left blank")
 
@@ -422,6 +477,7 @@ def build_signoff_pack(
         "readOnly": True,
         "cloudWrites": 0,
         "mode": "live" if ops is not None else "offline",
+        "scopeMismatch": scope_mismatch,
         "source": {
             "auditSchema": summary.get("schema"),
             "auditMode": summary.get("mode"),
@@ -497,11 +553,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--project", default=None)
     parser.add_argument("--offline", action="store_true", help="do not call gateway; use only the audit dir")
+    parser.add_argument("--allow-project-mismatch", action="store_true", help="diagnostic only: allow live project != audit project (marks the pack invalid for signoff)")
     parser.add_argument("--bridge", type=Path, default=DEFAULT_BRIDGE)
     args = parser.parse_args(argv)
     try:
         ops = None if args.offline else BridgeSignoffOps(args.bridge)
-        result = build_signoff_pack(args.audit_dir, args.out_dir, project_name=args.project, ops=ops)
+        result = build_signoff_pack(
+            args.audit_dir,
+            args.out_dir,
+            project_name=args.project,
+            ops=ops,
+            allow_project_mismatch=bool(args.allow_project_mismatch),
+        )
         m = result["manifest"]
         print(
             f"SIGNOFF-PACK OK zip={result['zipPath']} sha256={result['zipSha256'][:16]} "

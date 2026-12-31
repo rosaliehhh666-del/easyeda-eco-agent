@@ -43,6 +43,7 @@ engines:
       - scripts/rule_pack.py
       - scripts/signoff_pack.py
       - scripts/cloud_selection_audit.py
+      - scripts/delta_local_bridge.py
     capabilities:
       read_snapshot: true
       all_schematic_pages: true
@@ -51,6 +52,8 @@ engines:
       fix_preview: true
       signoff_pack: true
       selection_audit: true
+      report_locate: true
+      extension_menu_actions: true
       write_transaction: false
       three_proofs: false
       byte_rollback: false

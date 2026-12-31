@@ -446,7 +446,7 @@ def check_protected_refs(protected_refs: list[str], baseline: dict[str, Any], cu
 def _build_html_report(summary: dict[str, Any]) -> str:
     esc = lambda v: html.escape(str(v), quote=True)
     desync_rows = "\n".join(
-        f"<tr><td><code>{esc(d['ref'])}</code></td><td>{esc(d['value'])}</td>"
+        f"<tr data-ref=\"{esc(d['ref'])}\" data-page=\"{esc(d.get('page', ''))}\"><td><code>{esc(d['ref'])}</code></td><td>{esc(d['value'])}</td>"
         f"<td>{esc(d['footprint'])}</td><td>{esc(d['model3DTitle'])}</td>"
         f"<td>{esc(d['supplierFootprint'])}</td>"
         f"<td><span class='badge warn'>{esc(', '.join(d['sizeCodesFound']))}</span></td></tr>"
@@ -454,7 +454,7 @@ def _build_html_report(summary: dict[str, Any]) -> str:
     ) or "<tr><td colspan='6' class='ok'>未发现贴片尺寸码跨层失步候选。</td></tr>"
 
     mpn_rows = "\n".join(
-        f"<tr><td><code>{esc(m['manufacturerPart'])}</code></td>"
+        f"<tr data-refs=\"{esc(' '.join(m['refs'][:24]))}\"><td><code>{esc(m['manufacturerPart'])}</code></td>"
         f"<td>{esc(m['count'])}</td>"
         f"<td>{esc(', '.join(m['refs'][:12]))}{'…' if len(m['refs']) > 12 else ''}</td>"
         f"<td>{esc(', '.join(m['values']))}</td></tr>"
@@ -462,7 +462,7 @@ def _build_html_report(summary: dict[str, Any]) -> str:
     ) or "<tr><td colspan='4' class='ok'>未发现同一 MPN 对应多个标称值的候选。</td></tr>"
 
     miss_rows = "\n".join(
-        f"<tr><td><code>{esc(x['ref'])}</code></td><td>{esc(x['value'])}</td>"
+        f"<tr data-ref=\"{esc(x['ref'])}\" data-page=\"{esc(x.get('page', ''))}\"><td><code>{esc(x['ref'])}</code></td><td>{esc(x['value'])}</td>"
         f"<td>{esc(x['footprint'])}</td><td>{esc(', '.join(x['missing']))}</td></tr>"
         for x in summary.get("missingProcurementFields") or []
     ) or "<tr><td colspan='4' class='ok'>全部器件均包含 MPN 与立创料号。</td></tr>"
@@ -471,7 +471,7 @@ def _build_html_report(summary: dict[str, Any]) -> str:
     diff_html = ""
     if diff:
         ch_rows = "\n".join(
-            f"<tr><td><code>{esc(x['ref'])}</code></td><td>"
+            f"<tr data-ref=\"{esc(x['ref'])}\"><td><code>{esc(x['ref'])}</code></td><td>"
             + esc("; ".join(f"{k}: {v.get('from')} → {v.get('to')}" for k, v in x["changes"].items()))
             + "</td></tr>"
             for x in diff.get("componentsChanged") or []

@@ -1465,6 +1465,7 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   - 真实 live 实测（`--audit-dir .eir_tmp/egw-probe/audit-all-pages-v3`）：`SIGNOFF-PACK OK included=11 skipped=5 failed=0 rules=pass drc_passed=True cloud_writes=0`；zip `signoff-20261231-071732.zip`（39,734 B，SHA-256 `1c4752bb3cd7f33f4706996965c4d9e9a18c434d6f7fa3c0098ced4d8da723b4`）；manifest：`drc={included:true,passed:true,errorCount:0,warningCount:1,total:1}`、规则 `overall=pass (pass 3, findings 4, gate_failed 0, n/a 1)`、`gateway.toolsCalled=['eda_check','eda_script']`、`writeToolsCalled=0`、`netlist.protel2.txt` 1,033 B（当前文档级）、`bom/bom_from_eda.csv` 172 B（当前文档 1 行）、`bom/bom_from_snapshot.csv` 14,240 B（全页快照 266 器件）、`exceptions.md` 18,626 B（确认栏与签核栏留空）。
   - 离线实测（PowerShell `signoff.ps1 -NoAudit -Offline`）：`included=8 skipped=8 failed=0 rules=pass drc_passed=None cloud_writes=0`；zip `signoff-20261231-071758.zip`（10,806 B，SHA-256 `1e13dac0dde4970b7c359b0f99a65031e537a7d81c0274352f499db9965e6be5`）。
   - 显式 skipped：`preview/screenshot_2d.png`、`preview/screenshot_3d.png`、`manufacturing/gerber.zip`、`manufacturing/pick_place.csv`、`manufacturing/schematic.pdf`（原因写入 note：桌面导出/截图 `SAVE_FAILED`、Gerber/坐标需 PCB 活动页、不自动切文档）。
+- **更正（见 API-59）**：API-58 首跑 live 签核包时 EDA 活动工程已是另一会话创建的临时工程 `delta-temp-exec-verify-20261231`（P1/R1），而体检目录为 BMS 全页 → live 网表/BOM/DRC 实际来自临时工程；该 zip `signoff-20261231-071732.zip` 仅作编排探针，**不能作为 BMS 签核证据**。签核包已新增当前工程一致性门禁，同工程规范证据见 API-59。
 - **选中即查**（`scripts/cloud_selection_audit.py`，`selection-audit/v1`；`tests/test_selection_audit.py` 6/6）：
   - 离线真实 P1 网表 `--refs BAT1,J1,CN1` → `SELECTION-AUDIT OK selected=3 missing=0 missing_mpn=1 missing_supplier=0 missing_3d=1 desync=0 mpn_multi=0 cloud_writes=0`（J1 缺 MPN、缺 3D 模型）。
   - live 实测（当前画布选区 `type=Region, designator=null`）→ 退出码 **3**：`current canvas selection has no designator (e.g. type=Region); select component(s) on canvas or pass --refs explicitly (no guessing)`；未切页、未写入。
@@ -1484,3 +1485,27 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   3. 属性级恢复并回读：`modify` 写回 `0603WAF1001T5E` / `C21190` → `get` 回读完全一致（`PASS`）。
   4. 落盘保存：`eda_project save_document` 返回 `saved: true`（`PASS`）。
 - **边界**：仅验证了**新建临时工程单器件属性级修改与恢复**，不代表云端事务或逐字节回滚；临时工程需用户在嘉立创 EDA 界面手动删除。
+
+---
+
+## API-59 · V2.2：令牌配对本地桥（报告→画布定位）+ 扩展菜单（SDK 构建）+ 签核项目一致性门禁（2026-12-31）
+
+- **签核包项目一致性门禁（新增并更正 API-58 范围混合样本）**：
+  - live 模式先只读调用 `eda_project get_status`（签核包工具白名单扩为 `{eda_context, eda_script, eda_check, eda_project}`，其中 `eda_project` 仅硬编码 `get_status`），比对当前云工程名与体检摘要 `projectName`；不一致默认抛错拒绝，`--allow-project-mismatch` 仅用于诊断并在 manifest/exceptions/README 写入范围不一致警告。
+  - 复现（BMS 全页体检目录 + 当前临时工程活动）：`SIGNOFF-PACK ERROR live project 'Rosalier/delta-temp-exec-verify-20261231' differs from audit summary project 'Rosalier/BMS 主控板'; run the read-only audit on the active project first, or pass --allow-project-mismatch`。
+  - 规范同工程证据：对当前临时工程只读全页体检 `--live --all-pages --out .eir_tmp/signoff-probe/audit-temp` → `pages_audited=1 components=1 nets=0 tab_switches=2 cloud_writes=0`（`projectName=Rosalier/delta-temp-exec-verify-20261231`）；签核包 live → `SIGNOFF-PACK OK included=11 skipped=5 failed=0 rules=pass drc_passed=True cloud_writes=0`，zip `signoff-20261231-073920.zip`（11,282 B，SHA-256 `9af632b5511bcc83994af558adc50baa78fde6fc8b5ca06e8ff41781ae560d6c`，`scopeMismatch.detected=false`，DRC `passed=true,errorCount=0,warningCount=1,total=1`）。离线包 `signoff-20261231-071758.zip` 仍有效（不涉及 live 工程）。
+  - 单测 `tests/test_signoff_pack.py` 6/6（新增不一致默认拒绝 + 仅排查 override 警告）。
+- **只读定位能力探测（EDA 4.1.128）**：
+  - `eda.sch_SelectControl.doCrossProbeSelect(["R1"], undefined, undefined, true, true)` → 250ms 后 `getAllSelectedPrimitives_PrimitiveId()` 返回 1 个图元（`31615c62f424f92b`）；`eda_view {action:"zoom_to_selected"}` → `zoomed=true`；清理用 `clearSelected()` 成功。仅改变选区/视图，不改数据。
+  - `eda_project get_status` 返回 `project.name=Rosalier/delta-temp-exec-verify-20261231`、`pages=[P1(sch), PCB1]`。
+  - 报告 HTML：`cloud_readonly_audit._build_html_report` 与 `cloud_fix_preview._render_html` 行增加 `data-ref` / `data-refs` / `data-page`（原有 HTML 测试全部通过）。
+- **本地桥 `scripts/delta_local_bridge.py`（`tests/test_delta_local_bridge.py` 5/5）**：
+  - 仅绑定 `127.0.0.1`（默认端口 49810）；`Host` 仅接受 `127.0.0.1:<port>` / `localhost:<port>`；一次性 6 位配对码（`secrets.randbelow`，TTL 600s，最多 5 次尝试后锁定 `423`）；浏览器 `HttpOnly; SameSite=Strict` Cookie + `X-Delta-CSRF` + 精确 `Origin`；扩展 `Authorization: Bearer` + `X-Delta-CSRF`；`/report`、`/preview` 需要 Cookie 或一次性 ticket（120s、单次消费）；CSP `default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'`。
+  - 接口：`GET /`（配对页）、`GET /health`、`POST /api/pair`、`GET /report`、`GET /preview`、`POST /api/locate`、`POST /api/action`（仅 `audit`/`fix_preview`/`signoff`）、`GET /market`、`POST /api/shutdown`。`/api/locate` 仅调用 `open_page` + `doCrossProbeSelect` + `zoom_to_selected`（零数据写入）；`/api/action` 只运行仓库只读脚本，未知动作 400。
+  - 真实端到端（本机，临时工程 P1）：`pair(extension)` 200（token+csrf）；`locate {"ref":"R1"}` → `200 {ok:true,page:"P1",selected:1,highlighted:true,zoomed:true,cloudWrites:0}`；`action audit` → `200 ok=true 1,953ms`（scope=all_schematic_pages, 1 页/1 文档, 1 器件/0 网络, candidates 0, cloudWrites=0）并返回一次性 `reportUrl`；`GET /report?ticket=…` → 200（含 `delta-csrf` 与 `/static/locate.js`，签发 Cookie），Cookie+Origin+CSRF 再 `locate R1` → 200；同 ticket 复用 → 403；`action signoff` → `200 ok=true 2,281ms` zip `signoff-20261231-073948.zip`（SHA-256 `999d5cbbdb2b9a081ca40602034c2781fb9cfafe9aa630559de2ea2a59183b5d`，同工程）；`action fix_preview` → `200 ok=true 421ms`（`counts.totalItems=0`）；`GET /market` → 200。测试后已 `clearSelected()` 清理选区。
+- **扩展菜单（`easyeda-extension/`，`tests/test_extension_package.py` 3/3）**：
+  - 基于官方 `easyeda/easyeda-api-sdk` v1.6.33（`npm install` + `npm run build`）构建：`extension.json`（name `delta-eco-agent`、uuid `99aa5ad773991b8852a1365e370ba519`、version `0.1.0`、engines.eda `^4.0.0`、`headerMenus.home` 与 `headerMenus.sch` 各含 `Delta` 菜单 6 项）＋ `src/index.ts` 导出 `deltaPair / deltaAudit / deltaFixPreview / deltaSignoff / deltaRulesMarket / deltaAbout`；通过 `fetch` 只调用本地桥（Bearer+CSRF），配对码输入用 `eda.sys_Dialog.showInputDialog`，配置用 `eda.sys_Storage.setExtensionUserConfig`。
+  - 产物：`easyeda-extension/release/delta-eco-agent_v0.1.0.eext`（27,677 B，SHA-256 `ae5d7def8fa04d0752e29de53031bbebbf48ff1b4dfcf37c295ba3df313f03ce`，与 `release/SHA256SUMS` 一致）；包内含 `extension.json`、`dist/index.js`（含 6 个处理函数名）、`images/logo.png`。
+  - **未验证**：**扩展包尚未在 EDA 扩展管理器中人工导入加载验证**（需界面操作）；导入后如对话框/存储/fetch API 有版本差异需调整 `src/index.ts` 重建。
+- **校验与文档**：`scripts/check_v2_artifacts.py` 扩展至 15 项（新增 `local-bridge`、`extension-package` 检查，README 索引扩展至 `docs/27–32`）→ `V2-ARTIFACTS OK checks=15 failed=0`；新增 `docs/32-报告定位与扩展菜单.md`；同步 README、`docs/25`、`docs/26`、`docs/27`、`docs/28`、`docs/31`（更正混合证据口径）、`docs/30`、`CONTRIBUTING.md`、`templates/release-checklist.md`（新增 §6 V2.2，红线顺延 §8）；全量单测 **422 passed**；`src/eir/` 零改动。
+- **未做**：⑤ 改前快照→改后 diff 护栏；EDA 扩展商店发布；未调用 `eda_order`；未启用写入执行器端到端；未做自动 `pcb-sync`。

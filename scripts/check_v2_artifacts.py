@@ -207,6 +207,7 @@ def _check_docs_index(root: Path) -> dict[str, Any]:
         ("29", "规则模板市场"),
         ("30", "写入执行器"),
         ("31", "签核包"),
+        ("32", "定位"),
     ):
         matches = sorted((root / "docs").glob(f"{num}-*.md"))
         if not matches:
@@ -216,7 +217,7 @@ def _check_docs_index(root: Path) -> dict[str, Any]:
             problems.append(f"README index does not list {matches[0].name}")
         if title_kw not in matches[0].name:
             problems.append(f"docs/{num} filename should mention {title_kw}")
-    return _check("docs-index", not problems, "; ".join(problems) or "README indexes docs/27–docs/31")
+    return _check("docs-index", not problems, "; ".join(problems) or "README indexes docs/27–docs/32")
 
 
 def _check_rules_market(root: Path) -> dict[str, Any]:
@@ -287,7 +288,7 @@ def _check_signoff_pack(root: Path) -> dict[str, Any]:
     else:
         text = _read(script)
         for needle in (
-            'ALLOWED_GATEWAY_TOOLS = {"eda_context", "eda_script", "eda_check"}',
+            'ALLOWED_GATEWAY_TOOLS = {"eda_context", "eda_script", "eda_check", "eda_project"}',
             '"writeToolsCalled": 0',
             '"cloudWrites": 0',
             "skipped",
@@ -322,6 +323,100 @@ def _check_selection_audit(root: Path) -> dict[str, Any]:
         "selection-audit",
         not problems,
         "; ".join(problems) or "selection audit present with zero-write boundary, not_verified basic library and no-guess selection handling",
+    )
+
+
+def _check_local_bridge(root: Path) -> dict[str, Any]:
+    script = root / "scripts" / "delta_local_bridge.py"
+    tests = root / "tests" / "test_delta_local_bridge.py"
+    problems: list[str] = []
+    if not script.is_file():
+        problems.append("scripts/delta_local_bridge.py missing")
+    else:
+        text = _read(script)
+        for needle in (
+            "127.0.0.1",
+            "secrets.compare_digest",
+            "HttpOnly",
+            "SameSite=Strict",
+            "X-Delta-CSRF",
+            "ALLOWED_ACTIONS = {\"audit\", \"fix_preview\", \"signoff\"}",
+            "doCrossProbeSelect",
+            "zoom_to_selected",
+        ):
+            if needle not in text:
+                problems.append(f"delta_local_bridge.py missing marker {needle!r}")
+    if not tests.is_file():
+        problems.append("tests/test_delta_local_bridge.py missing")
+    audit_script = root / "scripts" / "cloud_readonly_audit.py"
+    fix_script = root / "scripts" / "cloud_fix_preview.py"
+    if not audit_script.is_file() or "data-ref=" not in _read(audit_script):
+        problems.append("cloud_readonly_audit.py lacks data-ref locate attributes")
+    if not fix_script.is_file() or "data-ref=" not in _read(fix_script):
+        problems.append("cloud_fix_preview.py lacks data-ref locate attributes")
+    return _check(
+        "local-bridge",
+        not problems,
+        "; ".join(problems) or "paired loopback bridge present (cookie+CSRF+Origin / bearer+CSRF) with view-only locate markers",
+    )
+
+
+def _check_extension_package(root: Path) -> dict[str, Any]:
+    import hashlib
+    import re
+
+    ext_dir = root / "easyeda-extension"
+    problems: list[str] = []
+    manifest_path = ext_dir / "extension.json"
+    src_path = ext_dir / "src" / "index.ts"
+    release = ext_dir / "release" / "delta-eco-agent_v0.1.0.eext"
+    sums = ext_dir / "release" / "SHA256SUMS"
+    readme = ext_dir / "README.md"
+    for path, label in (
+        (manifest_path, "easyeda-extension/extension.json"),
+        (src_path, "easyeda-extension/src/index.ts"),
+        (ext_dir / "images" / "logo.png", "easyeda-extension/images/logo.png"),
+        (release, "easyeda-extension/release/delta-eco-agent_v0.1.0.eext"),
+        (sums, "easyeda-extension/release/SHA256SUMS"),
+        (readme, "easyeda-extension/README.md"),
+    ):
+        if not path.is_file():
+            problems.append(f"{label} missing")
+    if manifest_path.is_file() and src_path.is_file():
+        try:
+            manifest = json.loads(_read(manifest_path))
+        except Exception as exc:  # noqa: BLE001
+            manifest = {}
+            problems.append(f"extension.json invalid JSON: {exc}")
+        src = _read(src_path)
+        if manifest.get("name") != "delta-eco-agent":
+            problems.append("extension name must be delta-eco-agent")
+        if not re.fullmatch(r"[0-9a-f]{32}", str(manifest.get("uuid") or "")):
+            problems.append("extension uuid must be 32 lowercase hex chars")
+        for page in ("home", "sch"):
+            groups = [m for m in (manifest.get("headerMenus") or {}).get(page, []) if m.get("title") == "Delta"]
+            if not groups:
+                problems.append(f"headerMenus.{page} lacks Delta menu")
+                continue
+            for item in groups[0].get("menuItems") or []:
+                fn = str(item.get("registerFn") or "")
+                if not re.search(rf"export (async )?function {re.escape(fn)}\(", src):
+                    problems.append(f"menu handler '{fn}' is not exported in src/index.ts")
+    if release.is_file() and sums.is_file():
+        expected = _read(sums).split()[0] if _read(sums).split() else ""
+        actual = hashlib.sha256(release.read_bytes()).hexdigest()
+        if expected != actual:
+            problems.append("extension .eext SHA-256 does not match SHA256SUMS")
+    if readme.is_file():
+        text = _read(readme)
+        if "尚未在 EDA 扩展管理器中人工导入加载验证" not in text:
+            problems.append("extension README must state in-EDA import is not yet verified")
+        if "不调用 `eda_order`" not in text:
+            problems.append("extension README must keep the eda_order red line")
+    return _check(
+        "extension-package",
+        not problems,
+        "; ".join(problems) or "extension manifest/handlers/.eext checksum ok; README states in-EDA import is unverified",
     )
 
 
@@ -365,6 +460,8 @@ def _check_release_checklist(root: Path) -> dict[str, Any]:
             "cloud_write_executor.py",
             "signoff_pack.py",
             "cloud_selection_audit.py",
+            "delta_local_bridge.py",
+            "easyeda-extension",
             "check_v2_artifacts.py",
             "红线",
         )
@@ -387,6 +484,8 @@ def run_checks(root: Path | None = None) -> dict[str, Any]:
         _check_write_executor(base),
         _check_signoff_pack(base),
         _check_selection_audit(base),
+        _check_local_bridge(base),
+        _check_extension_package(base),
         _check_manifest_videos(base),
         _check_release_checklist(base),
     ]

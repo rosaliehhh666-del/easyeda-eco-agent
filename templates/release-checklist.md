@@ -54,7 +54,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -N
 .\.venv\Scripts\python.exe scripts\check_v2_artifacts.py
 ```
 
-- [ ] `V2-ARTIFACTS OK`（13 项）：许可证 / CONTRIBUTING / 双引擎模板 / 规则包 / 规则市场索引与静态页 / 写入执行器门禁与未验证声明 / 签核包白名单 / 选中即查边界 / 分发模板 / 文档索引（27–31）/ manifest 视频 SHA 格式 / 检查单全部通过
+- [ ] `V2-ARTIFACTS OK`（15 项）：许可证 / CONTRIBUTING / 双引擎模板 / 规则包 / 规则市场索引与静态页 / 写入执行器门禁与未验证声明 / 签核包白名单 / 选中即查边界 / 本地桥配对与定位标记 / 扩展清单与 .eext 校验和 / 分发模板 / 文档索引（27–32）/ manifest 视频 SHA 格式 / 检查单全部通过
 - [ ] 分发文案中的 `<...>` 占位（视频链接、最终 tag、bundle SHA）在人工上传 / 发布后回填
 - [ ] 发布文案保留 `#嘉立创EDA AI生态热身赛`，且未出现 `engine-capabilities.yaml` 的 `claims.forbidden` 表述
 
@@ -79,7 +79,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\signoff.ps1 -NoAud
 - [ ] 选中即查：`selection_audit.json` 的 `cloudWrites == 0`、`basicLibrary == not_verified`；无位号选区报错而非猜测
 - [ ] 未调用 `eda_order`、未自动下单、未做自动 PCB 同步；写入执行器仍默认禁用
 
-## 6. 签核归档包（建议）
+## 6. V2.2 报告定位与扩展菜单（只读）
+
+```powershell
+# 启动本地桥（仅 127.0.0.1:49810；终端打印一次性 6 位配对码）
+.\.venv\Scripts\python.exe scripts\delta_local_bridge.py --audit-dir .eir_tmp\cloud-audit-latest
+# 浏览器打开 http://127.0.0.1:49810/ 输入配对码 → /report 每行出现「在 EDA 中定位」
+# 扩展包：easyeda-extension/release/delta-eco-agent_v0.1.0.eext（扩展管理器导入，需人工验证）
+```
+
+- [ ] 本地桥只监听 `127.0.0.1`；配对页需一次性配对码（默认 600s、最多 5 次尝试，超限锁定）；POST 均要求配对会话 + `X-Delta-CSRF`；Cookie 会话还要求精确 `Origin`
+- [ ] `/report`、`/preview` 需配对 Cookie 或一次性 ticket；直接双击磁盘上的 HTML 报告不注入按钮、不受影响
+- [ ] 「在 EDA 中定位」只执行 `open_page` + `sch_SelectControl.doCrossProbeSelect`（高亮选中）+ `eda_view zoom_to_selected`，只改视图/选区，不保存、不改数据
+- [ ] 扩展菜单动作（audit / fix_preview / signoff）只调用仓库只读脚本；未知动作被拒绝；`eda_order` 从未调用
+- [ ] 签核包 live 模式会校验当前云工程与体检摘要工程名一致，不一致默认拒绝（`--allow-project-mismatch` 仅用于排查并写入范围不一致警告）
+- [ ] 扩展包 SHA-256 与 `easyeda-extension/release/SHA256SUMS` 一致；已注明“尚未在 EDA 扩展管理器人工导入验证”
+
+## 7. 签核归档包（建议）
 
 - [ ] `docs/` 索引与 `README.md` 状态数字与实际一致（单测数、提交号、矩阵/案例口径）
 - [ ] 提交 `cloud_snapshot.json`、`audit_summary.json`、`audit_report.html`、`fix_preview.*`、`fix_plan.json`（如需归档，用脱敏副本；真实工程文件与原板不入库）
@@ -88,7 +104,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\signoff.ps1 -NoAud
 - [ ] 全量单测通过：`.\.venv\Scripts\python.exe -m unittest discover -s tests`
 - [ ] 如发布新版本：打 tag、更新 `docs/22-版本冻结清单.md`、`docs/release-manifest.json`、刷新 bundle 与备份
 
-## 7. 红线
+## 8. 红线
 
 - 不在未获人工确认的情况下向真实云工程写入；不调用 `eda_order` 自动下单；不做自动 `pcb-sync`；
 - 不自动宣称“替代料电气等效”或“自动布局布线/PCB 同步”；
