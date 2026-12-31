@@ -1403,3 +1403,17 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - **实时只读复跑**（经运行中的 gateway）：`--live` 仅调用 `eda_project get_status` 与 `eda_check get_netlist`；`audit_summary.json`：`mode=live`、`projectName=Rosalier/BMS 主控板`、`cloudWrites=0`、`components=8`、`nets=7`、`desyncCandidatesCount=0`、`mpnValueCandidatesCount=0`、`missingProcurementCount=4`（J1–J4 `HDR-M-2.54_1x1` 缺 `Manufacturer Part`）。
 - **范围更正（重要）**：实测 `eda_check get_netlist` 返回的是**当前活动页**（P1：BAT1/BAT2/CN1/J1–J4/SW2，8 器件 / 7 网络 CELL1–CELL6+GND，与 `get_snapshot` 的 P1 器件集合一致），**不是全工程 7 页**。因此原“1 次 get_netlist 覆盖全工程、零切页完成全工程审查”的说法不成立；方案 A 当前等价于**“当前活动原理图页只读体检”**。脚本摘要已补 `scope=active_schematic_page / schematicPages / pcbDocs`，docstring、HTML 报告 footer 与单测同步标注；`pagesCount=10` 为 `get_status` 的 7 原理图页 + 3 PCB 总数，不是 10 个原理图页。
 - **未做**：`eda_export export_netlist` 全工程格式评估、逐页 `open_page` 迭代（会切换用户页签）；在实现前不得对外宣称“全工程只读验收”。
+
+---
+
+## API-54 · 云端全工程只读审计升级（getNetlistFile 文档级网表 + 哈希去重 + 基线对比）与修复预览（2026-12-31）
+
+- **探测事实**：
+  1. `eda_check get_netlist` 对较大页面会**截断**：power 页返回 60,066 字符、末尾带 `...(truncated; export the full text with eda_export export_netlist)`，网络段全部丢失（`(` 计数为 0 的假象）；P1 小页 7,158 字符不截断。
+  2. `eda_export export_bom / export_netlist` 带 `path`、`overwrite:true` 在本机桌面端均报 `SAVE_FAILED`（换成网关 tmp 目录亦同；未继续深挖，未用于审计链）。
+  3. 只读 `eda_script`：`await eda.sch_ManufactureData.getNetlistFile('delta_audit','Protel2')` + `file.text()` 返回**完整网表文本**（P1 7,158 字符；power 页 249,460 字符）；结果超过 256KB 时网关返回 `{__largeResult:true,path:<blobs JSON string>}`，脚本读回 `json.loads(...)` 即得完整字符串。
+  4. 同一原理图文档的多页返回**同一份文档级网表**：BQ7693 / battery protection / power / input_detect / output_detect / esp32c3 六页 sha256 均为 `030a3ee6e91a…`（258 器件 / 164 网络）；P1 为另一文档（8 器件 / 7 网络，sha `27ce3417cf42…`）。故必须**按网表哈希去重后再合并**（7 页 = 2 个原理图文档）。
+- **脚本升级**（`scripts/cloud_readonly_audit.py`，全量单测 **374 passed**）：新增 `--all-pages`（逐页 `eda_project open_page` → 只读 `eda_script` 全量网表 → `finally` 恢复原活动页）、按哈希去重合并（`docPages` / `schematicDocsAudited`）、值规范化（`0.1uF == 100nF`、`4.7k == 4.7kΩ`、`10R == 10Ω`）、`--baseline` 差异（器件新增/移除/字段、网络新增/移除）、`--protected-refs`（字段与引脚-网络不变检查）；`cloudWrites` 恒为 0。
+- **全页实测**（`--live --all-pages`，云工程 `Rosalier/BMS 主控板`，`cloudWrites=0`、`pageErrors=[]`）：`pagesAudited=7`、`schematicDocsAudited=2`、`components=266`、`nets=171`、`desyncCandidates=152`、`mpnValueCandidates=3`、`missingProcurement=116`、跨文档重名位号 6（CN1、J1–J4、SW2）；`tabSwitches=8`（7 页 + 1 次恢复），结束时活动页恢复为 P1。
+- **修复预览**（`scripts/cloud_fix_preview.py`，只读；Stage 2 preview）：离线 `items=124 / candidate_found=0 / manual_review=8 / needs_manual_input=115 / skipped=1`；`--library-search 3 --max-queries 5`（只读 `eda_library search_devices`，system scope）→ `candidate_found=26 / autoCandidates=14 / manualReview=8 / needsManualInput=89 / skipped=1 / libraryQueries=5 / cloudWrites=0`；输出 `fix_preview.json/html` 与 `fix_plan.json`（`executed=false`、`requiresHumanConfirmation=true`，仅候选）。**写入执行器未启用**：需先在临时工程/副本验证 `sch_PrimitiveComponent.modify` + 回读 + 恢复路径。
+- **边界**：云端只读链仍不提供云端事务/逐字节回滚；`--all-pages` 会切换用户页签（已计数并在 finally 恢复）；跨文档重名位号属不同原理图文档，不视为冲突；三组候选（封装失步、同 MPN 多值、缺采购字段）均需人工复核，不代表电气等效或替代料结论。

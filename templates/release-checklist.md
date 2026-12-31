@@ -1,0 +1,49 @@
+# 发版前检查单（V2 · 云端只读体检 + 修复预览 · 可归档签核包）
+
+> 适用：本地 `.eprj3` 改版（Delta V1 事务链）与嘉立创 EDA 云工程（V2 easyeda-gateway 只读链）。
+> 所有命令在仓库根目录执行；只读命令不修改任何工程文件。
+
+## 1. 只读体检（零写入）
+
+```powershell
+# 当前活动图页（零切页签）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -NoOpen
+# 全部原理图页（会临时切换页签并恢复；仍零写入）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -NoOpen -AllPages
+```
+
+- [ ] `audit_summary.json`：`cloudWrites == 0`、`pageErrors == []`
+- [ ] `scope` 明确（`active_schematic_page` 或 `all_schematic_pages`）；`-AllPages` 时 `pagesAudited` 与 `schematicDocsAudited` 均符合预期
+- [ ] 三类候选已复核：`desyncCandidates`（封装/3D/供应商封装尺寸码）、`mpnValueCandidates`（同 MPN 多值）、`missingProcurementFields`（缺 MPN / 立创料号）
+- [ ] 跨原理图文档重名的位号（`duplicateRefs`，如 CN1/J1–J4/SW2）已确认属不同子图，未误判为冲突
+- [ ] 与上一版基线比较（可选）：`python scripts/cloud_readonly_audit.py --live --all-pages --baseline <上一版 cloud_snapshot.json> --protected-refs <位号,...> --out <dir>`
+  - [ ] `audit_diff.json`：器件新增/移除/字段变更、网络新增/移除已逐条解释
+  - [ ] `protectedViolations == []`（受保护位号的字段与引脚-网络均未变）
+
+## 2. 修复预览（只读，不写入）
+
+```powershell
+.\.venv\Scripts\python.exe scripts\cloud_fix_preview.py --audit-dir .eir_tmp\cloud-audit-latest --out .eir_tmp\cloud-fix-preview --library-search 3 --max-queries 15
+```
+
+- [ ] `fix_preview.json/html` 已复核；`DNP` 项与空值项为 `skipped`
+- [ ] `candidate_found` 的候选料号由工程师确认（封装、耐压、精度、温漂、供货），不是自动替代结论
+- [ ] `mpn_value_mismatch` 与 `footprint_desync` 仅作人工复核项（未自动改值/改封装）
+- [ ] `fix_plan.json` 中 `executed == false`、`requiresHumanConfirmation == true`
+- [ ] 写入执行器尚未启用；若后续启用，必须先满足：仅在临时工程/副本实测通过 + 保存后回读校验 + 恢复路径已验证
+
+## 3. 签核归档包（建议）
+
+- [ ] `docs/` 索引与 `README.md` 状态数字与实际一致（单测数、提交号、矩阵/案例口径）
+- [ ] 提交 `cloud_snapshot.json`、`audit_summary.json`、`audit_report.html`、`fix_preview.*`、`fix_plan.json`（如需归档，用脱敏副本；真实工程文件与原板不入库）
+- [ ] 记录有意例外：位号、原因、确认人（`confirmed_by` / `reason`），不要用沉默覆盖告警
+- [ ] 冻结核心未改：`git diff --name-only 9f6a41b..HEAD -- src/eir` 仅列出允许的增量文件
+- [ ] 全量单测通过：`.\.venv\Scripts\python.exe -m unittest discover -s tests`
+- [ ] 如发布新版本：打 tag、更新 `docs/22-版本冻结清单.md`、`docs/release-manifest.json`、刷新 bundle 与备份
+
+## 4. 红线
+
+- 不在未获人工确认的情况下向真实云工程写入；
+- 不自动宣称“替代料电气等效”或“自动布局布线/PCB 同步”；
+- 不把只读体检报告说成“已修复”；
+- 任何“云端写入/回滚”表述必须有实测证据；当前只读链不提供云端事务与逐字节回滚。
