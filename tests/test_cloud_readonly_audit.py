@@ -137,6 +137,25 @@ class CloudReadonlyAuditTest(unittest.TestCase):
             self.assertEqual(summary["mode"], "live")
             self.assertEqual(summary["projectName"], "Mock/BMS")
             self.assertEqual(summary["pagesCount"], 1)
+            html_report = (out / "audit_report.html").read_text(encoding="utf-8")
+            self.assertIn("Mock/BMS", html_report)
+            self.assertIn("C8", html_report)
+            self.assertIn("0603, 0805", html_report)
+
+    def test_analyze_consistency_detects_mpn_mixed_values_and_missing_procurement(self):
+        mod = _load_mod()
+        comps = [
+            {"ref": "R1", "value": "1kΩ", "footprint": "R0603", "manufacturerPart": "MPN-X", "supplierPart": "C1"},
+            {"ref": "R2", "value": "10kΩ", "footprint": "R0603", "manufacturerPart": "MPN-X", "supplierPart": "C1"},
+            {"ref": "J1", "value": "HDR", "footprint": "HDR", "manufacturerPart": "", "supplierPart": "C81276"},
+        ]
+        mpn_cands, missing = mod._analyze_consistency(comps)
+        self.assertEqual(len(mpn_cands), 1)
+        self.assertEqual(mpn_cands[0]["manufacturerPart"], "MPN-X")
+        self.assertEqual(mpn_cands[0]["values"], ["10kΩ", "1kΩ"])
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0]["ref"], "J1")
+        self.assertEqual(missing[0]["missing"], ["manufacturerPart"])
 
 
 if __name__ == "__main__":
