@@ -1417,3 +1417,18 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 - **全页实测**（`--live --all-pages`，云工程 `Rosalier/BMS 主控板`，`cloudWrites=0`、`pageErrors=[]`）：`pagesAudited=7`、`schematicDocsAudited=2`、`components=266`、`nets=171`、`desyncCandidates=152`、`mpnValueCandidates=3`、`missingProcurement=116`、跨文档重名位号 6（CN1、J1–J4、SW2）；`tabSwitches=8`（7 页 + 1 次恢复），结束时活动页恢复为 P1。
 - **修复预览**（`scripts/cloud_fix_preview.py`，只读；Stage 2 preview）：离线 `items=124 / candidate_found=0 / manual_review=8 / needs_manual_input=115 / skipped=1`；`--library-search 3 --max-queries 5`（只读 `eda_library search_devices`，system scope）→ `candidate_found=26 / autoCandidates=14 / manualReview=8 / needsManualInput=89 / skipped=1 / libraryQueries=5 / cloudWrites=0`；输出 `fix_preview.json/html` 与 `fix_plan.json`（`executed=false`、`requiresHumanConfirmation=true`，仅候选）。**写入执行器未启用**：需先在临时工程/副本验证 `sch_PrimitiveComponent.modify` + 回读 + 恢复路径。
 - **边界**：云端只读链仍不提供云端事务/逐字节回滚；`--all-pages` 会切换用户页签（已计数并在 finally 恢复）；跨文档重名位号属不同原理图文档，不视为冲突；三组候选（封装失步、同 MPN 多值、缺采购字段）均需人工复核，不代表电气等效或替代料结论。
+
+---
+
+## API-55 · V2 阶段三/四：双引擎能力矩阵、声明式规则包与分发材料离线校验（2026-12-31）
+
+- **阶段三（双引擎与规则包）**：
+  - `templates/dual-engine/engine-capabilities.yaml`（`delta-dual-engine/v1`）：本地 `.eprj3` 事务引擎（事务/三证/逐字节回滚/离线重放 = true；云写入 = false）与云端只读引擎（全页快照/基线/保护对象/修复预览 = true；`write_transaction/three_proofs/byte_rollback/offline_replay` = false；`writes.write_executor_enabled=false`）能力矩阵 + `claims.allowed/forbidden`。
+  - `templates/dual-engine/audit-summary.schema.json`：`cloud-readonly-audit/v1` 摘要契约（`cloudWrites const 0`、`readOnly const true`）；`templates/dual-engine/reconcile-report.md`：跨引擎对账记录模板。
+  - `templates/rules/official/delta-cloud-core.yaml`：官方声明式只读规则包 8 条（gate：`cloud.redline.no-writes` / `cloud.redline.read-only-flag` / `cloud.pages.no-page-errors` / `cloud.protected-refs.unchanged`；review：`cloud.footprint-desync.review` / `cloud.mpn-value.review` / `cloud.missing-procurement.review` / `cloud.duplicate-refs.review`）。
+  - `scripts/rule_pack.py validate` → `RULE-PACK VALID packs=1 rules=8 files=1 errors=0`；`evaluate --summary .eir_tmp/egw-probe/audit-all-pages-v3/audit_summary.json --out .../rule_evaluation.json` → `RULE-PACK EVALUATED overall=pass rules=8 pass=3 gate_failed=0 findings=4 not_applicable=1`（`no-writes=0`、`read-only=true`、`pageErrors=0` 通过；无 baseline 时 `protectedViolations` 不适用；失步 152 / 同 MPN 多值 3 / 缺采购 116 / 重名位号 6 为 findings；`rule-evaluation/v1` 输出）。
+- **阶段四（分发材料与校验）**：
+  - 新增仓库级 Apache-2.0 `LICENSE`（官方文本 202 行）与 `NOTICE`、`CONTRIBUTING.md`；`templates/distribution/` 新增 `release-notes-v2.md`、`submission-update.md`、`community-post.md`、`rule-pack-proposal.md`、`media-kit.md`；`templates/release-checklist.md` 增加 §3 规则包/双引擎与 §4 分发校验（原 §3/§4 顺延为 §5/§6）。
+  - `scripts/check_v2_artifacts.py`（只读离线，9 项：许可证/NOTICE、CONTRIBUTING、双引擎矩阵与 `docs/26` 边界句、audit-summary schema、官方规则包、分发模板及禁用表述扫描、`docs/27/28` README 索引、`release-manifest.json` 视频 SHA 格式、发版检查单）→ `V2-ARTIFACTS OK checks=9 failed=0`。
+- **单测与文档**：新增 `tests/test_rule_pack.py`（6 项）与 `tests/test_v2_artifacts.py`（4 项）；全量 **384 tests OK**。新增 `docs/27-双引擎与规则包规范.md`、`docs/28-分发材料与投稿更新.md`；README 索引与测试数字同步；`docs/26` §10 更新；`src/eir/` 冻结核心零改动。
+- **边界**：在线规则模板市场未建立（社区规则包经 PR 进入 `templates/rules/`）；规则谓词只能判断现有摘要字段；写入执行器未启用；云端只读链不提供事务/回滚；四支视频仍待上传、投稿链接待回填（`release-manifest.json` 仍 `status=candidate`、`final_tag=null`）。

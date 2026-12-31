@@ -1,0 +1,137 @@
+# Delta 官方云端只读核心规则包（v1）
+# 约定：
+# - schema / id / version / license / engines / rules[] 必填；每条规则 = 声明 + 对 audit_summary.json 字段的判定谓词。
+# - 本包只声明 scripts/cloud_readonly_audit.py 已经真实产出的字段，不引入未实现的规则。
+# - level=gate 表示红线（失败即阻塞）；level=review 表示待工程师人工复核的候选（检出不等同于缺陷）。
+# - 规则语法参考 Semgrep 规则文件的 id/severity/message/metadata 组织方式（https://docs.semgrep.dev/writing-rules/rule-syntax）。
+schema: delta-rule-pack/v1
+id: delta-cloud-core
+version: 1.0.0
+title: Delta 云端只读核心规则包
+description: 对 cloud-readonly-audit/v1 报告做红线门禁与人工复核项分级评估（只读，不写入）。
+license: Apache-2.0
+engines:
+  - cloud-gateway-readonly
+requires_schema: cloud-readonly-audit/v1
+maintainers:
+  - rosaliehhh666-del
+rules:
+  - id: cloud.redline.no-writes
+    title: 只读链路零云端写入
+    level: gate
+    severity: error
+    check:
+      field: cloudWrites
+      aggregate: value
+      op: eq
+      value: 0
+      require_present: true
+    message: 体检过程中发生了云端写入（cloudWrites != 0），违反只读红线。
+    remediation: 立即停止并排查调用链，只允许 get_status / open_page / eda_script(getNetlistFile) 等只读调用。
+    evidence: [cloudWrites]
+    tags: [redline, readonly]
+
+  - id: cloud.redline.read-only-flag
+    title: 报告自述为只读
+    level: gate
+    severity: error
+    check:
+      field: readOnly
+      aggregate: value
+      op: eq
+      value: true
+      require_present: true
+    message: audit_summary.json 的 readOnly 不为 true，报告不可作为只读证据归档。
+    remediation: 检查审计脚本版本与参数，重新生成只读报告。
+    evidence: [readOnly]
+    tags: [redline, readonly]
+
+  - id: cloud.pages.no-page-errors
+    title: 逐页读取无错误
+    level: gate
+    severity: error
+    check:
+      field: pageErrors
+      aggregate: count
+      op: eq
+      value: 0
+      require_present: true
+    message: 存在页面读取错误，体检覆盖不完整，不得据此宣称全页通过。
+    remediation: 查看 pageErrors 明细，修复网关/页面访问后重跑全页体检。
+    evidence: [pageErrors, pagesAudited, schematicDocsAudited]
+    tags: [coverage]
+
+  - id: cloud.protected-refs.unchanged
+    title: 受保护位号字段与引脚-网络未变更
+    level: gate
+    severity: error
+    check:
+      field: protectedViolations
+      aggregate: count
+      op: eq
+      value: 0
+      require_present: true
+    message: 受保护位号出现变更；仅在提供 --baseline 与 --protected-refs 时评估。
+    remediation: 回退对受保护位号的改动，或经人工确认后更新保护清单并重新基线体检。
+    evidence: [protectedRefs, protectedViolations, diff]
+    tags: [protected, baseline]
+
+  - id: cloud.footprint-desync.review
+    title: 跨层封装/3D/供应商尺寸码失步候选
+    level: review
+    severity: warning
+    check:
+      field: desyncCandidates
+      aggregate: count
+      op: eq
+      value: 0
+      require_present: true
+    message: 检出跨层封装信息失步候选，需工程师按料号与实物封装逐项复核（不自动改封装）。
+    remediation: 在 fix_preview 的 footprint_desync 条目中人工复核，确认后由工程师在 EDA 中修改。
+    evidence: [desyncCandidatesCount, desyncCandidates]
+    tags: [footprint, consistency]
+
+  - id: cloud.mpn-value.review
+    title: 同 MPN 多标称值候选
+    level: review
+    severity: warning
+    check:
+      field: mpnValueCandidates
+      aggregate: count
+      op: eq
+      value: 0
+      require_present: true
+    message: 同一 MPN 出现多个标称值（已按单位规范化比较），需人工判定是改值未改料号还是复制遗留。
+    remediation: 在 fix_preview 的 mpn_value_mismatch 条目中人工复核，不自动改值或换料。
+    evidence: [mpnValueCandidatesCount, mpnValueCandidates]
+    tags: [mpn, consistency]
+
+  - id: cloud.missing-procurement.review
+    title: 缺采购字段（MPN / 立创料号）
+    level: review
+    severity: warning
+    check:
+      field: missingProcurementFields
+      aggregate: count
+      op: eq
+      value: 0
+      require_present: true
+    message: 部分器件缺少 Manufacturer Part 或 Supplier Part，影响 BOM 采购与追溯。
+    remediation: 运行只读修复预览（scripts/cloud_fix_preview.py --library-search N）获取候选项，由工程师确认后编辑；DNP/空值项默认跳过。
+    evidence: [missingProcurementCount, missingProcurementFields]
+    tags: [bom, procurement]
+
+  - id: cloud.duplicate-refs.review
+    title: 跨原理图文档重名位号确认
+    level: review
+    severity: info
+    check:
+      field: duplicateRefs
+      aggregate: count
+      op: eq
+      value: 0
+      require_present: true
+    message: 不同原理图文档中出现相同位号（如 CN1 / J1–J4 / SW2），需确认属不同子图而非冲突。
+    remediation: 核对 docPages 与位号所属页面；属于不同子图时在签核记录中注明，不做自动改名。
+    evidence: [duplicateRefs, docPages]
+    tags: [refs, multi-page]

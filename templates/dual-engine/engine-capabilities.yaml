@@ -1,0 +1,72 @@
+# Delta 双引擎能力矩阵（机读口径）
+# 用途：任何对外文案/模板/规则包引用“某引擎支持什么”时，以本文件与 docs/26 §3/§8–§10 为准。
+# 规则：能力为 false 的项不得在任何分发材料中写成 true 或含糊表述（如“云端事务/回滚”）。
+schema: delta-dual-engine/v1
+updated: "2026-12-31"
+source_of_truth:
+  - docs/26-云端工程网关接入升级说明.md
+  - docs/07-API核实记录.md
+engines:
+  local-eprj3-tx:
+    label: 本地 .eprj3 事务引擎
+    backend: local-folder .eprj3
+    scope: schematic
+    entrypoints:
+      - eir snapshot
+      - eir plan
+      - eir apply
+      - eir verify
+      - eir replay
+    capabilities:
+      read_snapshot: true
+      all_schematic_pages: true
+      baseline_diff: true
+      protected_refs: true
+      fix_preview: false
+      write_transaction: true
+      three_proofs: true
+      byte_rollback: true
+      offline_replay: true
+      cloud_write: false
+    evidence:
+      - docs/07-API核实记录.md (API-18/20/24)
+      - src/eir/executor.py
+      - src/eir/verify.py
+  cloud-gateway-readonly:
+    label: 云端只读体检引擎（easyeda-gateway）
+    backend: cloud-project via local easyeda-gateway bridge
+    scope: schematic
+    entrypoints:
+      - scripts/cloud_readonly_audit.py
+      - scripts/cloud_audit.ps1
+      - scripts/cloud_fix_preview.py
+      - scripts/rule_pack.py
+    capabilities:
+      read_snapshot: true
+      all_schematic_pages: true
+      baseline_diff: true
+      protected_refs: true
+      fix_preview: true
+      write_transaction: false
+      three_proofs: false
+      byte_rollback: false
+      offline_replay: false
+      cloud_write: false
+    writes:
+      write_executor_enabled: false
+      cloud_writes_observed: 0
+      note: 预览计划 fix_plan.json 恒为 executed=false、requiresHumanConfirmation=true；未提供写入执行器。
+    evidence:
+      - docs/07-API核实记录.md (API-52/53/54)
+      - scripts/cloud_readonly_audit.py
+      - scripts/cloud_fix_preview.py
+claims:
+  allowed:
+    - 本地引擎：事务应用、三证、失败逐字节回滚、离线重放。
+    - 云端只读引擎：全页只读体检、基线对比、保护对象检查、修复预览（不写入）。
+    - 双引擎：模型可替换，判定与证据由确定性脚本产生；云端整条链路 cloudWrites=0。
+  forbidden:
+    - 云端事务 / 云端回滚 / 云端逐字节回滚
+    - 云端一键修复 / 自动写入云工程
+    - 零切页签做全页体检（--all-pages 会临时切页并在结束时恢复）
+    - 替代料电气等效 / 自动判定封装可用性

@@ -1,0 +1,15 @@
+easyeda-eco-agent (Delta)
+Copyright 2026 rosaliehhh666-del
+
+This product includes software developed by the easyeda-eco-agent
+contributors and is licensed under the Apache License, Version 2.0
+(see LICENSE).
+
+Scope notes:
+- Delta is an independent community project. It is not an official
+  product of JLC / EasyEDA (嘉立创EDA).
+- EasyEDA Pro names, APIs and file formats are referenced for
+  interoperability only; their rights belong to their respective owners.
+- Real customer board files and credentials are not part of this
+  repository; demo evidence under docs/ is synthetic or desensitized
+  unless explicitly marked as real-board records with owner consent.

@@ -32,7 +32,29 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -N
 - [ ] `fix_plan.json` 中 `executed == false`、`requiresHumanConfirmation == true`
 - [ ] 写入执行器尚未启用；若后续启用，必须先满足：仅在临时工程/副本实测通过 + 保存后回读校验 + 恢复路径已验证
 
-## 3. 签核归档包（建议）
+## 3. 规则包与双引擎口径校验（只读）
+
+```powershell
+.\.venv\Scripts\python.exe scripts\rule_pack.py validate
+.\.venv\Scripts\python.exe scripts\rule_pack.py evaluate --summary .eir_tmp\cloud-audit-latest\audit_summary.json --out .eir_tmp\cloud-audit-latest\rule_evaluation.json
+```
+
+- [ ] `RULE-PACK VALID packs=1 rules=8 errors=0`
+- [ ] 评估输出 `overall=pass` 且 `gate_failed=0`（`cloud.protected-refs.unchanged` 在无基线时为 `not_applicable`，属预期）
+- [ ] 对外口径与 `templates/dual-engine/engine-capabilities.yaml` 一致：本地 = 事务 / 三证 / 逐字节回滚 / 离线重放；云端 = 只读体检 / 基线对比 / 保护对象 / 修复预览
+- [ ] 未把 `review` 类候选（失步 / 同 MPN 多值 / 缺采购字段 / 重名位号）写成“缺陷”或“已修复”
+
+## 4. 分发材料离线校验（阶段四）
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_v2_artifacts.py
+```
+
+- [ ] `V2-ARTIFACTS OK`：许可证 / CONTRIBUTING / 双引擎模板 / 规则包 / 分发模板 / 文档索引 / manifest 视频 SHA 格式全部通过
+- [ ] 分发文案中的 `<...>` 占位（视频链接、最终 tag、bundle SHA）在人工上传 / 发布后回填
+- [ ] 发布文案保留 `#嘉立创EDA AI生态热身赛`，且未出现 `engine-capabilities.yaml` 的 `claims.forbidden` 表述
+
+## 5. 签核归档包（建议）
 
 - [ ] `docs/` 索引与 `README.md` 状态数字与实际一致（单测数、提交号、矩阵/案例口径）
 - [ ] 提交 `cloud_snapshot.json`、`audit_summary.json`、`audit_report.html`、`fix_preview.*`、`fix_plan.json`（如需归档，用脱敏副本；真实工程文件与原板不入库）
@@ -41,7 +63,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -N
 - [ ] 全量单测通过：`.\.venv\Scripts\python.exe -m unittest discover -s tests`
 - [ ] 如发布新版本：打 tag、更新 `docs/22-版本冻结清单.md`、`docs/release-manifest.json`、刷新 bundle 与备份
 
-## 4. 红线
+## 6. 红线
 
 - 不在未获人工确认的情况下向真实云工程写入；
 - 不自动宣称“替代料电气等效”或“自动布局布线/PCB 同步”；
