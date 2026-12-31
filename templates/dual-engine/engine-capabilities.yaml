@@ -41,12 +41,16 @@ engines:
       - scripts/cloud_audit.ps1
       - scripts/cloud_fix_preview.py
       - scripts/rule_pack.py
+      - scripts/signoff_pack.py
+      - scripts/cloud_selection_audit.py
     capabilities:
       read_snapshot: true
       all_schematic_pages: true
       baseline_diff: true
       protected_refs: true
       fix_preview: true
+      signoff_pack: true
+      selection_audit: true
       write_transaction: false
       three_proofs: false
       byte_rollback: false

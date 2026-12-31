@@ -206,6 +206,7 @@ def _check_docs_index(root: Path) -> dict[str, Any]:
         ("28", "分发"),
         ("29", "规则模板市场"),
         ("30", "写入执行器"),
+        ("31", "签核包"),
     ):
         matches = sorted((root / "docs").glob(f"{num}-*.md"))
         if not matches:
@@ -215,7 +216,7 @@ def _check_docs_index(root: Path) -> dict[str, Any]:
             problems.append(f"README index does not list {matches[0].name}")
         if title_kw not in matches[0].name:
             problems.append(f"docs/{num} filename should mention {title_kw}")
-    return _check("docs-index", not problems, "; ".join(problems) or "README indexes docs/27–docs/30")
+    return _check("docs-index", not problems, "; ".join(problems) or "README indexes docs/27–docs/31")
 
 
 def _check_rules_market(root: Path) -> dict[str, Any]:
@@ -276,6 +277,54 @@ def _check_write_executor(root: Path) -> dict[str, Any]:
     )
 
 
+def _check_signoff_pack(root: Path) -> dict[str, Any]:
+    script = root / "scripts" / "signoff_pack.py"
+    ps1 = root / "scripts" / "signoff.ps1"
+    tests = root / "tests" / "test_signoff_pack.py"
+    problems: list[str] = []
+    if not script.is_file():
+        problems.append("scripts/signoff_pack.py missing")
+    else:
+        text = _read(script)
+        for needle in (
+            'ALLOWED_GATEWAY_TOOLS = {"eda_context", "eda_script", "eda_check"}',
+            '"writeToolsCalled": 0',
+            '"cloudWrites": 0',
+            "skipped",
+        ):
+            if needle not in text:
+                problems.append(f"signoff_pack.py missing marker {needle!r}")
+    if not ps1.is_file():
+        problems.append("scripts/signoff.ps1 missing")
+    if not tests.is_file():
+        problems.append("tests/test_signoff_pack.py missing")
+    return _check(
+        "signoff-pack",
+        not problems,
+        "; ".join(problems) or "read-only signoff pack present with gateway tool allowlist and honest skipped items",
+    )
+
+
+def _check_selection_audit(root: Path) -> dict[str, Any]:
+    script = root / "scripts" / "cloud_selection_audit.py"
+    tests = root / "tests" / "test_selection_audit.py"
+    problems: list[str] = []
+    if not script.is_file():
+        problems.append("scripts/cloud_selection_audit.py missing")
+    else:
+        text = _read(script)
+        for needle in ('"cloudWrites": 0', '"basicLibrary": "not_verified"', "no guessing", "no designators"):
+            if needle not in text:
+                problems.append(f"cloud_selection_audit.py missing marker {needle!r}")
+    if not tests.is_file():
+        problems.append("tests/test_selection_audit.py missing")
+    return _check(
+        "selection-audit",
+        not problems,
+        "; ".join(problems) or "selection audit present with zero-write boundary, not_verified basic library and no-guess selection handling",
+    )
+
+
 def _check_manifest_videos(root: Path) -> dict[str, Any]:
     path = root / "docs" / "release-manifest.json"
     if not path.is_file():
@@ -314,6 +363,8 @@ def _check_release_checklist(root: Path) -> dict[str, Any]:
             "rule_pack.py",
             "rule_market.py",
             "cloud_write_executor.py",
+            "signoff_pack.py",
+            "cloud_selection_audit.py",
             "check_v2_artifacts.py",
             "红线",
         )
@@ -334,6 +385,8 @@ def run_checks(root: Path | None = None) -> dict[str, Any]:
         _check_docs_index(base),
         _check_rules_market(base),
         _check_write_executor(base),
+        _check_signoff_pack(base),
+        _check_selection_audit(base),
         _check_manifest_videos(base),
         _check_release_checklist(base),
     ]

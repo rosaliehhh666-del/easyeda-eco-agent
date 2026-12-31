@@ -22,7 +22,7 @@ class CheckV2ArtifactsTest(unittest.TestCase):
         failed = [c for c in report["checks"] if not c["ok"]]
         self.assertEqual(failed, [], f"failed checks: {failed}")
         self.assertTrue(report["ok"])
-        self.assertEqual(report["counts"]["checks"], 11)
+        self.assertEqual(report["counts"]["checks"], 13)
         ids = {c["id"] for c in report["checks"]}
         for cid in (
             "license-and-notice",
@@ -32,6 +32,8 @@ class CheckV2ArtifactsTest(unittest.TestCase):
             "manifest-videos",
             "rules-market",
             "write-executor",
+            "signoff-pack",
+            "selection-audit",
         ):
             self.assertIn(cid, ids)
 
@@ -64,6 +66,17 @@ class CheckV2ArtifactsTest(unittest.TestCase):
             check = mod._check_dual_engine(root)
             self.assertFalse(check["ok"])
             self.assertIn("cloud.byte_rollback must be false", check["detail"])
+
+    def test_v21_checks_detect_missing_scripts(self):
+        mod = _load_mod()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            signoff = mod._check_signoff_pack(root)
+            selection = mod._check_selection_audit(root)
+            self.assertFalse(signoff["ok"])
+            self.assertIn("signoff_pack.py missing", signoff["detail"])
+            self.assertFalse(selection["ok"])
+            self.assertIn("cloud_selection_audit.py missing", selection["detail"])
 
     def test_tampered_market_index_is_detected(self):
         mod = _load_mod()

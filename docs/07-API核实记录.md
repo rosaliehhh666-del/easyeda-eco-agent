@@ -1452,6 +1452,28 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 
 ---
 
+## API-57 · V2.1 只读实装：一键签核包 + 选中即查（2026-12-31）
+
+- **只读能力探测**：
+  - `eda_check run_drc target=schematic` → `ok=true, passed=true, errorCount=0, warningCount=1, total=1`（1 条 `CHECKFLOATPIN` 警告；只读）。
+  - 只读 `eda_script`：`eda.sch_ManufactureData.getBomFile('delta_signoff_probe','csv')` + `file.text()` → `name=delta_signoff_probe.csv, size=330, len=164`，含 `Designator / Footprint / Value / Manufacturer Part / Supplier Part` 列（当前文档 BOM，1 行 R1 1kΩ）。
+  - `eda_export export_bom` 带 `path` + `overwrite:true` → `SAVE_FAILED`；`eda_view take_screenshot` 带 `path` → `SAVE_FAILED`（与 API-54 一致；签核包不承诺截图/制造文件，如实标记 skipped）。
+  - `eda_order` 本轮零调用；`eda_export` / `eda_view` 未被签核包调用。
+- **签核包**（`scripts/signoff_pack.py` + `scripts/signoff.ps1`，`signoff-pack/v1`；`tests/test_signoff_pack.py` 5/5）：
+  - 网关工具白名单 `{"eda_context","eda_script","eda_check"}`，白名单外工具（含 `eda_export`/`eda_view`/`eda_order`/`save_document`）直接抛错；不切页、不保存、不修改。
+  - 输入体检目录须 `cloud-readonly-audit/v1` 且 `readOnly=true`、`cloudWrites=0`，否则拒绝打包。
+  - 真实 live 实测（`--audit-dir .eir_tmp/egw-probe/audit-all-pages-v3`）：`SIGNOFF-PACK OK included=11 skipped=5 failed=0 rules=pass drc_passed=True cloud_writes=0`；zip `signoff-20261231-071732.zip`（39,734 B，SHA-256 `1c4752bb3cd7f33f4706996965c4d9e9a18c434d6f7fa3c0098ced4d8da723b4`）；manifest：`drc={included:true,passed:true,errorCount:0,warningCount:1,total:1}`、规则 `overall=pass (pass 3, findings 4, gate_failed 0, n/a 1)`、`gateway.toolsCalled=['eda_check','eda_script']`、`writeToolsCalled=0`、`netlist.protel2.txt` 1,033 B（当前文档级）、`bom/bom_from_eda.csv` 172 B（当前文档 1 行）、`bom/bom_from_snapshot.csv` 14,240 B（全页快照 266 器件）、`exceptions.md` 18,626 B（确认栏与签核栏留空）。
+  - 离线实测（PowerShell `signoff.ps1 -NoAudit -Offline`）：`included=8 skipped=8 failed=0 rules=pass drc_passed=None cloud_writes=0`；zip `signoff-20261231-071758.zip`（10,806 B，SHA-256 `1e13dac0dde4970b7c359b0f99a65031e537a7d81c0274352f499db9965e6be5`）。
+  - 显式 skipped：`preview/screenshot_2d.png`、`preview/screenshot_3d.png`、`manufacturing/gerber.zip`、`manufacturing/pick_place.csv`、`manufacturing/schematic.pdf`（原因写入 note：桌面导出/截图 `SAVE_FAILED`、Gerber/坐标需 PCB 活动页、不自动切文档）。
+- **选中即查**（`scripts/cloud_selection_audit.py`，`selection-audit/v1`；`tests/test_selection_audit.py` 6/6）：
+  - 离线真实 P1 网表 `--refs BAT1,J1,CN1` → `SELECTION-AUDIT OK selected=3 missing=0 missing_mpn=1 missing_supplier=0 missing_3d=1 desync=0 mpn_multi=0 cloud_writes=0`（J1 缺 MPN、缺 3D 模型）。
+  - live 实测（当前画布选区 `type=Region, designator=null`）→ 退出码 **3**：`current canvas selection has no designator (e.g. type=Region); select component(s) on canvas or pass --refs explicitly (no guessing)`；未切页、未写入。
+  - 检查项：封装失步候选、3D/MPN/立创料号、选区同 MPN 多值、耐压文本提示（`informationalOnly=true`）、`basicLibrary: not_verified`（网关无已验证基础库字段，不伪造）；库检索仅在 `--library-search>0` 时只读调用 `eda_library search_devices`，DNP/空值跳过；不判定替代料等效。
+- **校验与文档**：`scripts/check_v2_artifacts.py` 扩展至 13 项（新增 `signoff-pack`、`selection-audit` 检查，README 索引扩展至 `docs/27–31`）→ `V2-ARTIFACTS OK checks=13 failed=0`；新增 `docs/31-V2.1-签核包与选中即查.md`；同步 README、`docs/25`、`docs/26`、`docs/28`、`CONTRIBUTING.md`、`templates/release-checklist.md`（新增 §5 V2.1 签核包与选中即查，红线顺延 §7 并明确不调用 `eda_order`/不做自动 `pcb-sync`）；全量单测 **412 passed**；`src/eir/` 零改动。
+- **未做（路线图）**：① 报告→画布定位（需本地回调安全配对）、④ EDA 扩展菜单（打包/加载/版本兼容验证）、⑤ 改前快照→改后对比护栏（可复用签核包只读网表/快照与 `diff_snapshots`）。框选器件后 `eda_context.selection` 是否返回位号尚未人工实测（当前为 Region 无位号）；真实框选验证前不宣称“框选即出结果”。
+
+---
+
 ## API-57 · 真实临时云工程 `modify → 回读 → 属性级恢复 → 保存` 验证通过（2026-12-31）
 
 - **隔离对象**：通过 `easyeda-gateway` `eda_project create_project` 新建可丢弃临时工程 **`delta-temp-exec-verify-20261231`**（uuid `66d64af7cfa94f21a5bf1b48e2f190ca`，`P1` 页 uuid `2a1d49a5daabd879`），**全程未触碰 `Rosalier/BMS 主控板`**。

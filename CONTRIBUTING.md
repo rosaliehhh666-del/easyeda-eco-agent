@@ -28,6 +28,10 @@
 # 写入执行器默认只做门禁干跑（不要对真实云工程执行 --execute）
 .\.venv\Scripts\python.exe scripts\cloud_write_executor.py --plan <fix_plan.json> --project delta-temp-selftest
 
+# V2.1 只读签核包（离线模式不连网关）与选中即查（显式位号离线）
+.\.venv\Scripts\python.exe scripts\signoff_pack.py --audit-dir .eir_tmp\cloud-audit-latest --out-dir .eir_tmp\signoff-packs --offline
+.\.venv\Scripts\python.exe scripts\cloud_selection_audit.py --netlist-file <netlist.json> --refs C8,C9
+
 # 分发材料 / 双引擎口径离线校验
 .\.venv\Scripts\python.exe scripts\check_v2_artifacts.py
 ```
@@ -50,6 +54,6 @@
 ## PR 描述最小内容
 
 - 改了什么、为什么（链接到事实或 issue）；
-- 验证命令与结果（例如 `400 tests OK`、`RULE-PACK VALID`、`V2-ARTIFACTS OK`）；
+- 验证命令与结果（例如 `412 tests OK`、`RULE-PACK VALID`、`V2-ARTIFACTS OK`）；
 - 是否触碰 `src/eir/` 冻结核心（是/否）；
 - 是否引入新的对外口径（是/否；是则同步 `templates/dual-engine/engine-capabilities.yaml` 与 `docs/26`）。

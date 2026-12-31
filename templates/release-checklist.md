@@ -1,4 +1,4 @@
-# 发版前检查单（V2 · 云端只读体检 + 修复预览 · 可归档签核包）
+# 发版前检查单（V2.1 · 云端只读体检 + 修复预览 + 规则市场 + 签核包 + 选中即查）
 
 > 适用：本地 `.eprj3` 改版（Delta V1 事务链）与嘉立创 EDA 云工程（V2 easyeda-gateway 只读链）。
 > 所有命令在仓库根目录执行；只读命令不修改任何工程文件。
@@ -54,11 +54,32 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -N
 .\.venv\Scripts\python.exe scripts\check_v2_artifacts.py
 ```
 
-- [ ] `V2-ARTIFACTS OK`（11 项）：许可证 / CONTRIBUTING / 双引擎模板 / 规则包 / 规则市场索引与静态页 / 写入执行器门禁与未验证声明 / 分发模板 / 文档索引 / manifest 视频 SHA 格式 / 检查单全部通过
+- [ ] `V2-ARTIFACTS OK`（13 项）：许可证 / CONTRIBUTING / 双引擎模板 / 规则包 / 规则市场索引与静态页 / 写入执行器门禁与未验证声明 / 签核包白名单 / 选中即查边界 / 分发模板 / 文档索引（27–31）/ manifest 视频 SHA 格式 / 检查单全部通过
 - [ ] 分发文案中的 `<...>` 占位（视频链接、最终 tag、bundle SHA）在人工上传 / 发布后回填
 - [ ] 发布文案保留 `#嘉立创EDA AI生态热身赛`，且未出现 `engine-capabilities.yaml` 的 `claims.forbidden` 表述
 
-## 5. 签核归档包（建议）
+## 5. V2.1 只读签核包与选中即查
+
+```powershell
+# 一键只读签核包（体检 -> zip；不调用 eda_export / eda_view / eda_order）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\signoff.ps1 -NoOpen
+# 或直接调用编排脚本（--offline 仅用已有体检目录，不连网关）
+.\.venv\Scripts\python.exe scripts\signoff_pack.py --audit-dir .eir_tmp\cloud-audit-latest --out-dir .eir_tmp\signoff-packs
+# 离线签核包（仅用已有体检目录；BOM 由快照派生；网表/DRC 标记 skipped）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\signoff.ps1 -NoAudit -Offline
+# 选中即查（live 读取当前选区；无位号时退出码 3，不猜测）；或显式位号离线
+.\.venv\Scripts\python.exe scripts\cloud_selection_audit.py --live --library-search 3
+.\.venv\Scripts\python.exe scripts\cloud_selection_audit.py --netlist-file <netlist.json> --refs C8,C9,R52
+```
+
+- [ ] 签核 zip 的 `manifest.json`：`mode`、`cloudWrites == 0`、`gateway.writeToolsCalled == 0`、逐文件 SHA-256 核对通过
+- [ ] 降级项如实为 `skipped`（截图 / Gerber / 坐标 / PDF 因桌面导出 `SAVE_FAILED` 或需 PCB 活动页未生成），未伪造文件
+- [ ] `exceptions.md` 确认栏与签核栏为空白待人工签字，未预填“通过”
+- [ ] 明确口径：签核包中 live 网表/BOM 为**当前活动文档级**；跨页全量以 `bom_from_snapshot.csv` 与全页体检为准
+- [ ] 选中即查：`selection_audit.json` 的 `cloudWrites == 0`、`basicLibrary == not_verified`；无位号选区报错而非猜测
+- [ ] 未调用 `eda_order`、未自动下单、未做自动 PCB 同步；写入执行器仍默认禁用
+
+## 6. 签核归档包（建议）
 
 - [ ] `docs/` 索引与 `README.md` 状态数字与实际一致（单测数、提交号、矩阵/案例口径）
 - [ ] 提交 `cloud_snapshot.json`、`audit_summary.json`、`audit_report.html`、`fix_preview.*`、`fix_plan.json`（如需归档，用脱敏副本；真实工程文件与原板不入库）
@@ -67,9 +88,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\cloud_audit.ps1 -N
 - [ ] 全量单测通过：`.\.venv\Scripts\python.exe -m unittest discover -s tests`
 - [ ] 如发布新版本：打 tag、更新 `docs/22-版本冻结清单.md`、`docs/release-manifest.json`、刷新 bundle 与备份
 
-## 6. 红线
+## 7. 红线
 
-- 不在未获人工确认的情况下向真实云工程写入；
+- 不在未获人工确认的情况下向真实云工程写入；不调用 `eda_order` 自动下单；不做自动 `pcb-sync`；
 - 不自动宣称“替代料电气等效”或“自动布局布线/PCB 同步”；
 - 不把只读体检报告说成“已修复”；
 - 任何“云端写入/回滚”表述必须有实测证据；当前只读链不提供云端事务与逐字节回滚。
