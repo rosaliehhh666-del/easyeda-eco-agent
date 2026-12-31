@@ -1449,3 +1449,16 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   - 单测 9/9：干跑零写入返回令牌、非临时工程/与源工程同名/缺 `--allow-write`/令牌错误拒绝、非法计划拒绝、预检冲突整次中止、成功路径 2 项 modify+save+回读（`cloudWrites=4`）、`already_applied` 不重写、modify 失败逆序恢复、回读不一致触发原值恢复并回读通过。
 - **校验与文档**：`scripts/check_v2_artifacts.py` 扩展至 11 项（新增规则市场哈希/静态页、写入执行器门禁标记/未验证声明检查）→ `V2-ARTIFACTS OK checks=11 failed=0`；新增 `docs/29-规则模板市场.md`、`docs/30-写入执行器与整体升级说明.md`；同步 README 索引与测试数字（**400 passed**）、`docs/25`、`docs/26` §9–§10、`docs/27`、`docs/28`、`CONTRIBUTING.md`、`templates/release-checklist.md`；`src/eir/` 冻结核心零改动。
 - **视频评估（未改视频文件）**：既有四支视频内容仍准确（V2 补充片“写入执行器未启用”对应默认禁用、未真实验证）；建议不重剪，仅在 V2 补充片 B 站简介置顶更新说明（文案见 `docs/30` §3）；待真实临时工程验证通过并启用后再评估是否补 20–30 秒短片。
+
+---
+
+## API-57 · 真实临时云工程 `modify → 回读 → 属性级恢复 → 保存` 验证通过（2026-12-31）
+
+- **隔离对象**：通过 `easyeda-gateway` `eda_project create_project` 新建可丢弃临时工程 **`delta-temp-exec-verify-20261231`**（uuid `66d64af7cfa94f21a5bf1b48e2f190ca`，`P1` 页 uuid `2a1d49a5daabd879`），**全程未触碰 `Rosalier/BMS 主控板`**。
+- **测试器件**：在 `P1` 放置 1 颗 `0603WAF1001T5E` / `C21190`（`R1`，`pid: 31615c62f424f92b`）。
+- **实测闭环**（`eda_script` 调用 `eda.sch_PrimitiveComponent.modify` + `get` + `eda_project save_document`）：
+  1. 初始基线：`manufacturerId = "0603WAF1001T5E"`、`supplierId = "C21190"`。
+  2. 修改并回读：`modify` 写入 `TEST-MPN-0603` / `C999999` → `get` 回读完全一致（`PASS`）。
+  3. 属性级恢复并回读：`modify` 写回 `0603WAF1001T5E` / `C21190` → `get` 回读完全一致（`PASS`）。
+  4. 落盘保存：`eda_project save_document` 返回 `saved: true`（`PASS`）。
+- **边界**：仅验证了**新建临时工程单器件属性级修改与恢复**，不代表云端事务或逐字节回滚；临时工程需用户在嘉立创 EDA 界面手动删除。
