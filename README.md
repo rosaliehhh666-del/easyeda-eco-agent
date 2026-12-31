@@ -373,6 +373,7 @@ easyeda-eco-agent/                 # 参赛仓库（GitHub: rosaliehhh666-del/ea
 | [docs/23-干净环境复现.md](docs/23-干净环境复现.md) | 从冻结 bundle 建立干净检出的复现记录（无 Key、无 `.eir_tmp`、306 单测、run-all PASS/SKIP） |
 | [docs/24-ECO痛点访谈提纲.md](docs/24-ECO痛点访谈提纲.md) | 10 题访谈提纲、单例与二手/模拟证据边界、受限原型判定，以及零手工输入、基线、规则责任等产品化待验证门槛 |
 | [docs/25-AI交接说明.md](docs/25-AI交接说明.md) | 给接手 AI/协作者的交接：当前提交与状态、已完成证据、未完成事项（上传/投稿/访谈/冻结）、红线与关键文件 |
+| [docs/26-云端工程网关接入升级说明.md](docs/26-云端工程网关接入升级说明.md) | **升级方向（V2 候选）**：easyeda-gateway 只读连通性实测、云工程能力边界与只读验收方案（不影响投稿冻结线） |
 | [docs/dashboard.html](docs/dashboard.html) · [docs/metrics.json](docs/metrics.json) | 静态验收看板（由实测数据生成）与指标 JSON（缺失项如实 `null`/`PENDING`） |
 
 ## 开发状态
