@@ -54,6 +54,6 @@
 ## PR 描述最小内容
 
 - 改了什么、为什么（链接到事实或 issue）；
-- 验证命令与结果（例如 `412 tests OK`、`RULE-PACK VALID`、`V2-ARTIFACTS OK`）；
+- 验证命令与结果（例如 `413 tests OK`、`RULE-PACK VALID`、`V2-ARTIFACTS OK`）；
 - 是否触碰 `src/eir/` 冻结核心（是/否）；
 - 是否引入新的对外口径（是/否；是则同步 `templates/dual-engine/engine-capabilities.yaml` 与 `docs/26`）。

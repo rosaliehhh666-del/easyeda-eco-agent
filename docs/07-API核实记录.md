@@ -1452,7 +1452,7 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
 
 ---
 
-## API-57 · V2.1 只读实装：一键签核包 + 选中即查（2026-12-31）
+## API-58 · V2.1 只读实装：一键签核包 + 选中即查（2026-12-31）
 
 - **只读能力探测**：
   - `eda_check run_drc target=schematic` → `ok=true, passed=true, errorCount=0, warningCount=1, total=1`（1 条 `CHECKFLOATPIN` 警告；只读）。
@@ -1469,7 +1469,7 @@ set EIR_LCEDA_PRO_EXE=<LCEDA_PRO_EXE>
   - 离线真实 P1 网表 `--refs BAT1,J1,CN1` → `SELECTION-AUDIT OK selected=3 missing=0 missing_mpn=1 missing_supplier=0 missing_3d=1 desync=0 mpn_multi=0 cloud_writes=0`（J1 缺 MPN、缺 3D 模型）。
   - live 实测（当前画布选区 `type=Region, designator=null`）→ 退出码 **3**：`current canvas selection has no designator (e.g. type=Region); select component(s) on canvas or pass --refs explicitly (no guessing)`；未切页、未写入。
   - 检查项：封装失步候选、3D/MPN/立创料号、选区同 MPN 多值、耐压文本提示（`informationalOnly=true`）、`basicLibrary: not_verified`（网关无已验证基础库字段，不伪造）；库检索仅在 `--library-search>0` 时只读调用 `eda_library search_devices`，DNP/空值跳过；不判定替代料等效。
-- **校验与文档**：`scripts/check_v2_artifacts.py` 扩展至 13 项（新增 `signoff-pack`、`selection-audit` 检查，README 索引扩展至 `docs/27–31`）→ `V2-ARTIFACTS OK checks=13 failed=0`；新增 `docs/31-V2.1-签核包与选中即查.md`；同步 README、`docs/25`、`docs/26`、`docs/28`、`CONTRIBUTING.md`、`templates/release-checklist.md`（新增 §5 V2.1 签核包与选中即查，红线顺延 §7 并明确不调用 `eda_order`/不做自动 `pcb-sync`）；全量单测 **412 passed**；`src/eir/` 零改动。
+- **校验与文档**：`scripts/check_v2_artifacts.py` 扩展至 13 项（新增 `signoff-pack`、`selection-audit` 检查，README 索引扩展至 `docs/27–31`）→ `V2-ARTIFACTS OK checks=13 failed=0`；新增 `docs/31-V2.1-签核包与选中即查.md`；同步 README、`docs/25`、`docs/26`、`docs/28`、`CONTRIBUTING.md`、`templates/release-checklist.md`（新增 §5 V2.1 签核包与选中即查，红线顺延 §7 并明确不调用 `eda_order`/不做自动 `pcb-sync`）；全量单测 **413 passed**；`src/eir/` 零改动。
 - **未做（路线图）**：① 报告→画布定位（需本地回调安全配对）、④ EDA 扩展菜单（打包/加载/版本兼容验证）、⑤ 改前快照→改后对比护栏（可复用签核包只读网表/快照与 `diff_snapshots`）。框选器件后 `eda_context.selection` 是否返回位号尚未人工实测（当前为 Region 无位号）；真实框选验证前不宣称“框选即出结果”。
 
 ---

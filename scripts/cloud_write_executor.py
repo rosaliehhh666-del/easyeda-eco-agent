@@ -43,6 +43,14 @@ TEMP_PREFIX = "delta-temp-"
 ALLOWED_KINDS = {"missing_procurement"}
 ALLOWED_FIELDS = {"supplierPart", "manufacturerPart"}
 EXISTING_SENTINELS = {"", "-", "none", "null", "n/a", "na", "unknown"}
+# EasyEDA attribute keys verified on a disposable temporary project (docs/07 API-57):
+# manufacturerId / supplierId. The mapping itself is unit-tested; the executor as a
+# whole has not yet been run end-to-end against a real gateway write path.
+_EDA_WRITE_FIELD_MAP = {"supplierPart": "supplierId", "manufacturerPart": "manufacturerId"}
+
+
+def map_changes_to_eda_fields(changes: dict[str, str]) -> dict[str, str]:
+    return {_EDA_WRITE_FIELD_MAP.get(k, k): v for k, v in changes.items()}
 
 WriteFn = Callable[[str], None]
 
@@ -203,9 +211,10 @@ class BridgeGatewayOps:
         return result if isinstance(result, dict) else {"found": False}
 
     def modify_component(self, page: str, ref: str, primitive_id: str, changes: dict[str, str]) -> dict[str, Any]:
+        mapped = map_changes_to_eda_fields(changes)
         code = (
             "const result = await eda.sch_PrimitiveComponent.modify("
-            f"{json.dumps(primitive_id)}, {json.dumps(changes, ensure_ascii=False)});\n"
+            f"{json.dumps(primitive_id)}, {json.dumps(mapped, ensure_ascii=False)});\n"
             "return { ok: result !== false, result: result === undefined ? null : result };\n"
         )
         return self._script(code, f"delta write executor modify {page}/{ref}")

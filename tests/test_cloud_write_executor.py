@@ -205,6 +205,14 @@ class CloudWriteExecutorTest(unittest.TestCase):
         self.assertEqual(report["items"][0]["status"], "restored")
         self.assertEqual(ops.components[("BQ7693", "C12")]["props"]["supplierPart"], "")
 
+    def test_eda_field_mapping_matches_live_verification(self):
+        mod = _load_mod()
+        self.assertEqual(
+            mod.map_changes_to_eda_fields({"supplierPart": "C21190", "manufacturerPart": "0603WAF1001T5E"}),
+            {"supplierId": "C21190", "manufacturerId": "0603WAF1001T5E"},
+        )
+        self.assertEqual(mod.map_changes_to_eda_fields({"supplierPart": "C1"}), {"supplierId": "C1"})
+
     def test_cli_dry_run_and_refusal_exit_codes(self):
         mod = _load_mod()
         with tempfile.TemporaryDirectory() as td:
